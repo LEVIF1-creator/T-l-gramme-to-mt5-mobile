@@ -1,0 +1,36 @@
+name: PU Prime public endpoint diagnostics
+on:
+  push:
+    branches: [v0.10-paper-ledger]
+    paths: ['native/mt5bridge/cmd/brokercheck/**','.github/workflows/brokercheck.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Fetch pinned dependency
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/mtapi"
+          git -C "$RUNNER_TEMP/mtapi" remote add origin https://github.com/voorz/mtapi.git
+          git -C "$RUNNER_TEMP/mtapi" fetch --depth 1 origin 5fa9cb411aadaeac2e5d049c11291dd76518e762
+          git -C "$RUNNER_TEMP/mtapi" checkout --detach FETCH_HEAD
+      - name: Public directory lookup (no credentials)
+        working-directory: native/mt5bridge
+        run: |
+          set -euo pipefail
+          go mod edit -replace=github.com/voorz/mtapi="$RUNNER_TEMP/mtapi"
+          go run ./cmd/brokercheck | tee "$GITHUB_WORKSPACE/brokercheck.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PUPrime-public-endpoint-report
+          path: brokercheck.txt
+          retention-days: 7
