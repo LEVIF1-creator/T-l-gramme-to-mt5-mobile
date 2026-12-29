@@ -62,3 +62,9 @@ Sources:
 - https://www.metatrader5.com/en/terminal/help/trading/market_watch
 
 Release gate: do not claim readiness until verified account execution rights, complete instrument rules, exact transaction correlation, independent broker-state confirmation and safe device lifecycle have been demonstrated. No actual order has been submitted. Continue using the signed qualification candidate solely for read-only observation and simulation. The owner retains control of credentials and any future activation.
+
+## V0.28 — independent read-only symbol decoder
+
+The MIT-licensed mt5direct reference (`rhamaxv/mt5direct`, layout blob `e1e97d4dbac90bdc7bfbdcad9f2128546d3b433d`, parser blob `e7d1c67b615bb9adc610e3e756cb0a96c456ac94`) identifies a 3068-byte command-18 symbol record and fixed-point volume fields. RIKO's experimental decoder requests one exact symbol, checks count, length, exact name, point/digits, contract, mode and volume consistency before returning a result. The MIT notice is retained. The test vectors are synthetic; their success would not establish compatibility with PU Prime. The observed reference is compared independently on the device. An unsupported or mismatched response remains unavailable, with no fallback guess. The decoder only reads symbol data; it neither enables nor attempts order transmission. The live gate remains locked.
+
+Device acceptance: install only the permanently signed V0.28 APK after CI succeeds, without deleting the current app. Use the existing read-only account settings and the qualification button once for XAUUSD.s. Report whether the decoded reference is concordant, or the exact diagnostic reason. Do not send credentials, balances, or account identifiers. The expected reference is already recorded above; do not enter it into the decoder.
