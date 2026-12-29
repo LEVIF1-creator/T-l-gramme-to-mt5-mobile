@@ -85,8 +85,8 @@ def main():
                 print("RIKO_CAPTURE=FAIL "+type(e).__name__,flush=True)
                 if a.command=="once":raise SystemExit(1)
             if a.command=="once":return
-            print("Observation uniquement. Nouvelle lecture dans 15 minutes. CTRL+C pour arrêter.",flush=True)
-            time.sleep(900)
+            print("Observation uniquement. Nouvelle lecture dans 2 heures. CTRL+C pour arrêter.",flush=True)
+            time.sleep(7200)
     except KeyboardInterrupt:
         print("\nRIKO_CAPTURE=STOPPED")
     finally:
