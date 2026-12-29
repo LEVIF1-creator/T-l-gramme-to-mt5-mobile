@@ -23,6 +23,10 @@ public final class Mt5Activity extends Activity {
   probe=new Button(this);probe.setText("Tester la connexion sur ce téléphone (sans mot de passe)");root.addView(probe);probe.setOnClickListener(v->diagnostic(false));
   text("L’annuaire fournit des candidats, pas une autorisation de connexion. Ne saisir un point d’accès qu’après confirmation par le courtier.",13);
   refresh=new Button(this);refresh.setText("Lire le compte et les positions");root.addView(refresh);refresh.setOnClickListener(v->snapshot(profile.getCheckedRadioButtonId()==demo.getId()?"DEMO":"REAL_READ_ONLY"));
+  text("Qualification du connecteur (aucune transaction)",18);
+  EditText qualificationSymbol=edit("Instrument exact du courtier, ex. XAUUSD",false);
+  Button qualification=new Button(this);qualification.setText("Vérifier les données du courtier");root.addView(qualification);
+  qualification.setOnClickListener(v->qualify(profile.getCheckedRadioButtonId()==demo.getId()?"DEMO":"REAL_READ_ONLY",qualificationSymbol.getText().toString().strip()));
   text("Contrôle du dernier signal Telegram (lecture seule, aucun ordre)",18);
   spread=edit("Spread maximal en unité de prix",false);deviation=edit("Écart maximal au signal en unité de prix",false);
   preflight=new Button(this);preflight.setText("Vérifier le signal avec une cotation MT5");root.addView(preflight);
@@ -73,6 +77,21 @@ public final class Mt5Activity extends Activity {
    var check=draft.assess(bid,ask,maxSpread,maxDeviation,now);
    finishAttempt(attempt,check.eligible()?"Contrôles locaux réussis — aucun ordre":"Signal refusé — aucun ordre",draft.display()+"\nBid : "+bid+"\nAsk : "+ask+"\n"+check.reason()+"\nNature du compte non attestée par le courtier.");
   }catch(Exception|LinkageError e){finishAttempt(attempt,"Cotation indisponible ou connexion refusée","Aucun ordre transmis.");}});
+ }
+ void qualify(String mode,String symbol){
+  String l=login.getText().toString().strip(),p=password.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();
+  if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty()||symbol.isEmpty()){status.setText("Compte investisseur, serveur, hôte et instrument requis");return;}
+  final int attempt=++generation;password.setText("");result.setText("");busy(true);
+  status.setText("Qualification en lecture seule...");
+  worker.submit(()->{try{
+   Class<?> bridge=Class.forName("fr.levif.mt5bridge.Mt5bridge");
+   Method m=bridge.getMethod("qualificationSnapshot",String.class,String.class,String.class,String.class,String.class,String.class);
+   JSONObject q=new JSONObject((String)m.invoke(null,l,p,s,h,mode,symbol));
+   String report="Identité du compte : "+q.optBoolean("account_identity")+"\nGroupe renseigné : "+q.optBoolean("group_available")+"\nCotation : "+q.optBoolean("quote_available")+"\nRègles de volume disponibles : "+q.optBoolean("volume_rules_available");
+   if(q.optBoolean("volume_rules_available"))report+="\nMinimum : "+q.optString("min_lots")+"\nMaximum : "+q.optString("max_lots")+"\nPas : "+q.optString("step_lots");
+   report+="\nOrdres en attente : "+q.optInt("pending_orders")+"\nIdentification des ordres en attente : "+q.optBoolean("pending_ownership_available")+"\nExécution : "+q.optString("live_capability")+"\nAucun ordre transmis. Ce diagnostic ne confirme pas les droits de trading.";
+   finishAttempt(attempt,"Qualification terminée",report);
+  }catch(Exception|LinkageError e){finishAttempt(attempt,"Qualification indisponible","Aucun ordre transmis.");}});
  }
  void busy(boolean b){refresh.setEnabled(!b);preflight.setEnabled(!b);discover.setEnabled(!b);probe.setEnabled(!b);}
  void diagnostic(boolean lookup){
