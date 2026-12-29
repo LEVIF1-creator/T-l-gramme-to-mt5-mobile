@@ -1,7 +1,7 @@
 name: Native broker execution transport tests
 on:
   push:
-    branches: [v0.27-symbol-reference]
+    branches: [v0.28-symbol-decoder]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,9 +27,24 @@ jobs:
         run: |
           set -euo pipefail
           python3 native/mt5bridge/patch_mtapi.py "$RUNNER_TEMP/mtapi"
+          cp native/mt5bridge/upstream_patch/riko_symbol_spec.go.in "$RUNNER_TEMP/mtapi/riko_symbol_spec.go"
+          cp native/mt5bridge/upstream_patch/riko_symbol_spec_test.go.in "$RUNNER_TEMP/mtapi/riko_symbol_spec_test.go"
           cd "$RUNNER_TEMP/mtapi"
-          gofmt -w trade.go types.go riko_transport_test.go
-          go test -v -run '^TestRikoMatchingFinalEvent$' .
+          gofmt -w trade.go types.go riko_transport_test.go riko_symbol_spec.go riko_symbol_spec_test.go
+          go test -v -run '^TestRiko(MatchingFinalEvent|SymbolSpec) .
+      - name: Native transport tests (fake broker only)
+        working-directory: native/mt5bridge
+        run: |
+          set -euo pipefail
+          go mod edit -replace=github.com/voorz/mtapi="$RUNNER_TEMP/mtapi"
+          go test -v ./...
+          go vet ./...
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bash tests/run.sh
+ .
       - name: Native transport tests (fake broker only)
         working-directory: native/mt5bridge
         run: |
