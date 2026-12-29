@@ -41,6 +41,12 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/mtapi" rev-parse HEAD)" = "$MTAPI_SHA"
           mkdir -p app/src/main/assets/licenses
           cp "$RUNNER_TEMP/mtapi/LICENSE" app/src/main/assets/licenses/MTAPI.txt
+      - name: Apply reviewed one-shot MT5 transport patch
+        run: |
+          python3 native/mt5bridge/patch_mtapi.py "$RUNNER_TEMP/mtapi"
+          cd "$RUNNER_TEMP/mtapi"
+          gofmt -w trade.go types.go riko_transport_test.go
+          go test -v -run '^TestRikoMatchingFinalEvent$' .
       - name: Offline TLS and account isolation tests
         working-directory: native/mt5bridge
         run: |
@@ -109,6 +115,18 @@ jobs:
           grep -Fx lib/arm64-v8a/libgojni.so dist/apk-files.txt
           if grep -E 'BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE|READ_SMS|RECEIVE_SMS|READ_CONTACTS' dist/permissions.txt; then exit 1; fi
           printf 'TDLib artifact: 18128234373\nMT5: rebuilt from pinned source\nMode: Telegram simulation; automatic read-only MT5 preflight; STOP and filter; trading disabled\n' > dist/provenance.txt
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+      - name: Sign release candidate with permanent key (if owner has provisioned it)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RIKO_SIGNING_KEY_B64: ${{ secrets.RIKO_SIGNING_KEY_B64 }}
+          RIKO_STORE_PASSWORD: ${{ secrets.RIKO_STORE_PASSWORD }}
+          RIKO_KEY_PASSWORD: ${{ secrets.RIKO_KEY_PASSWORD }}
+          RIKO_KEY_ALIAS: ${{ secrets.RIKO_KEY_ALIAS }}
+          RIKO_CERT_SHA256: ${{ vars.RIKO_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          bash scripts/sign-release.sh dist/RIKO-Mobile-Bridge-v0.18-alpha.apk dist/RIKO-Mobile-Bridge-signed-candidate.apk
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
