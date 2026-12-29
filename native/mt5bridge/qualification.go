@@ -41,8 +41,8 @@ func assessQualification(a mtapi.Account,cfg mtapi.Config,symbol string,spec mta
  if found&&spec.Name==symbol&&spec.MinVolume>0&&spec.MaxVolume>=spec.MinVolume&&spec.VolumeStep>0 {
   out.VolumeRulesAvailable=true;out.VolumeRulesReason="Contraintes de volume renseignées par le connecteur";out.MinLots=float64(spec.MinVolume)/lotUnit;out.MaxLots=float64(spec.MaxVolume)/lotUnit;out.StepLots=float64(spec.VolumeStep)/lotUnit
  }
- // No pending-order comment or history is reliably decoded by this
- // pinned dependency. Absence of an order is not proof of cancellation.
+ // Pending ownership cannot be inferred merely from decoded records.
+ // Absence of an order is not proof of cancellation.
  out.PendingOwnershipAvailable=false
  return out
 }
@@ -54,8 +54,8 @@ func QualificationSnapshot(login,investorPassword,server,endpoint,mode,symbol st
  a,e:=c.Account(ctx);if e!=nil||!verifyAccount(a,cfg){return "",errors.New("account identity mismatch")}
  spec,tradeMode,specErr:=c.RikoReadSymbolSpec(ctx,symbol)
  q,_:=c.SubscribeQuote(ctx,symbol)
- orders,e:=c.Orders(ctx);if e!=nil{return "",errors.New("pending order snapshot unavailable")}
- evidence:=assessQualification(a,cfg,symbol,spec,specErr==nil,q,orders)
+ evidence:=assessQualification(a,cfg,symbol,spec,specErr==nil,q,nil)
+ evidence.PendingOrders=-1
  if specErr!=nil{
   evidence.VolumeRulesReason=specErr.Error()
   evidence.SpecSource="UNAVAILABLE"
