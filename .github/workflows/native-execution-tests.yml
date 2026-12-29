@@ -1,7 +1,7 @@
 name: Native broker execution transport tests
 on:
   push:
-    branches: [v0.29-pending-reader]
+    branches: [v0.30-fresh-rules]
   workflow_dispatch:
 permissions:
   contents: read
