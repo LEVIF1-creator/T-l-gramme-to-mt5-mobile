@@ -11,3 +11,6 @@ jobs:
       - run: python3 mobile-ai/memory.py selftest
 
       - run: python3 mobile-ai/learning.py selftest
+
+      - run: python3 mobile-ai/history_capture.py selftest
+      - run: bash -n scripts/capture-history-termux.sh
