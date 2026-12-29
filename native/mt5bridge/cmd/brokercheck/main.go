@@ -16,7 +16,7 @@ func main(){
  ctx,cancel:=context.WithTimeout(context.Background(),45*time.Second);defer cancel()
  httpClient:=&http.Client{Timeout:12*time.Second,CheckRedirect:func(req *http.Request, via []*http.Request)error{return http.ErrUseLastResponse}}
  var companies []mtapi.CompanyResults
- for _,query:=range []string{"PUPrime-Live6","PU Prime","PUPrime"}{
+ for _,query:=range []string{"PUPrime-Live 6","PU Prime","PUPrime"}{
   found,err:=mtapi.SearchMQ(ctx,query,httpClient)
   if err!=nil{fmt.Println("Official directory lookup unavailable for",query);continue}
   fmt.Printf("Official directory lookup %q returned %d companies\n",query,len(found))
@@ -26,7 +26,7 @@ func main(){
  count:=0
  for _,company:=range companies{
   for _,s:=range company.Results{
-   if !strings.EqualFold(s.Name,"PUPrime-Live6"){continue}
+   if !strings.EqualFold(s.Name,"PUPrime-Live 6"){continue}
    fmt.Printf("Exact server match: %s; directory demo flag: %t\n",s.Name,s.IsDemo)
    fmt.Printf("Listed server: %s (%s)\n",s.Name,company.Company)
    for _,address:=range s.Access{
