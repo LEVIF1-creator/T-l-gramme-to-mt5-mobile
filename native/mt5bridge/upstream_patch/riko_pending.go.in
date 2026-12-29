@@ -1,0 +1,60 @@
+// RIKO read-only pending order evidence.
+// Layout references: pinned voorz/mtapi history.go and MIT mt5direct
+// parsers/orders.py (blob a23ce452644a45ff9f058def6d33ddfd5f0b9b14).
+// See MT5DIRECT-LICENSE.txt.
+package mtapi
+
+import (
+ "context"
+ "encoding/binary"
+ "fmt"
+ "math"
+ "strings"
+ "github.com/voorz/mtapi/internal/wire"
+)
+
+type RikoPendingEvidence struct {
+ Ticket int64
+ Symbol string
+ Type uint32
+ VolumeRaw uint64
+ RemainingRaw uint64
+ Price float64
+ Comment string
+ PositionID int64
+}
+
+func rikoDecodePending(body []byte)([]RikoPendingEvidence,error){
+ bad:=func(reason string)([]RikoPendingEvidence,error){return nil,fmt.Errorf("pending snapshot: %s",reason)}
+ if len(body)<8{return bad("missing counts")}
+ positions:=uint64(binary.LittleEndian.Uint32(body[:4]))
+ size:=uint64(wire.PositionSchema.Size())
+ if size==0||positions>uint64(len(body)-8)/size{return bad("truncated positions")}
+ off:=4+int(positions*size)
+ count:=uint64(binary.LittleEndian.Uint32(body[off:off+4]))
+ off+=4
+ if count>uint64(len(body)-off)/356||count*356!=uint64(len(body)-off){return bad("unsupported order record layout")}
+ out:=make([]RikoPendingEvidence,0,int(count))
+ seen:=make(map[int64]bool)
+ for i:=uint64(0);i<count;i++{
+  r:=body[off:off+356];off+=356
+  u64:=func(n int)uint64{return binary.LittleEndian.Uint64(r[n:n+8])}
+  ticket:=int64(u64(0));symbol:=wire.DecodeUTF16LE(r[72:136])
+  typ:=binary.LittleEndian.Uint32(r[148:152])
+  vol,remaining:=u64(204),u64(212)
+  price:=math.Float64frombits(u64(164))
+  if ticket<=0||seen[ticket]||strings.TrimSpace(symbol)==""||typ<2||typ>7||vol==0||vol>math.MaxInt64||remaining==0||remaining>vol||price<=0||math.IsNaN(price)||math.IsInf(price,0){return bad("invalid or duplicate pending record")}
+  seen[ticket]=true
+  out=append(out,RikoPendingEvidence{ticket,symbol,typ,vol,remaining,price,wire.DecodeUTF16LE(r[240:304]),int64(u64(232))})
+ }
+ return out,nil
+}
+
+// RikoReadPendingEvidence requests a fresh command-4 read. No order action
+// is performed and no ownership is inferred from a nonempty comment.
+func(c *Client) RikoReadPendingEvidence(ctx context.Context)([]RikoPendingEvidence,error){
+ resp,err:=c.sendAndWait(ctx,wire.CmdPositions,nil,wire.CmdPositions)
+ if err!=nil{return nil,fmt.Errorf("pending snapshot: read unavailable")}
+ if ctx.Err()!=nil{return nil,ctx.Err()}
+ return rikoDecodePending(resp.Body)
+}
