@@ -37,12 +37,14 @@ def statistics(db):
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
-def ask(prompt):
+ANALYSIS_SYSTEM="Tu expliques des statistiques descriptives. Ne donne aucun ordre, signal, recommandation de trading ou promesse de gain. N\'invente aucune donnée. Réponds en français."
+
+def ask(prompt, system=ANALYSIS_SYSTEM):
     key=(memory.ROOT/"api.key").read_text().strip()
     if len(key)!=64 or any(c not in "0123456789abcdef" for c in key):
         raise ValueError("Invalid local API key")
     body=json.dumps(dict(model=MODEL,temperature=0,max_tokens=120,
-        messages=[{"role":"system","content":"Tu expliques des statistiques descriptives. Ne donne aucun ordre, signal, recommandation de trading ou promesse de gain. N'invente aucune donnée. Réponds en français."},
+        messages=[{"role":"system","content":system},
                   {"role":"user","content":prompt}])).encode()
     req=urllib.request.Request(URL,data=body,headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
@@ -61,7 +63,13 @@ def explain(stats):
     return {"status":"UNVERIFIED_AI_COMMENTARY","commentary":ask(
         "Explique ces chiffres, sans extrapolation. Les transactions ne sont pas forcément celles de RIKO : "+json.dumps(stats,ensure_ascii=False))}
 
+def classify_test(response):
+    return "PASS" if response.strip()=="RIKO_OK" else "FAIL"
+
 def selftest():
+    assert classify_test("RIKO_OK\n")=="PASS"
+    assert classify_test("Je suis désolé, mais je ne peux pas vous aider avec ça.")=="FAIL"
+    assert classify_test("RIKO_OK plus du texte")=="FAIL"
     with tempfile.TemporaryDirectory() as d:
         with memory.dbopen(Path(d)/"synthetic.db") as db:
             assert statistics(db)["status"]=="NO_DATA"
@@ -85,9 +93,11 @@ def main():
     if a.command=="selftest": selftest(); return
     if a.command=="api-test":
         try:
-            response=ask("Ceci est un test fictif sans transaction. Dis simplement : analyse locale disponible.")
+            response=ask("Écris uniquement RIKO_OK.", system="Test technique de communication. Réponds exactement avec le texte demandé.")
             print("RIKO_AI_API=PASS")
-            print("UNVERIFIED_TEST_RESPONSE:",response)
+            print("RIKO_AI_INSTRUCTION_TEST="+classify_test(response))
+            print("TEST_RESPONSE:",response)
+            if classify_test(response)!="PASS": raise SystemExit(2)
         except Exception as e:
             print("RIKO_AI_API=FAIL",type(e).__name__)
             raise SystemExit(1)
