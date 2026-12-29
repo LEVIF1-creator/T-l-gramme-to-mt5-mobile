@@ -46,7 +46,13 @@ func main(){
      var authority x509.UnknownAuthorityError
      var invalid x509.CertificateInvalidError
      switch {
-     case errors.As(e,&hostname):fmt.Printf("  %s: certificate hostname mismatch (not trusted for this address)\n",endpoint)
+     case errors.As(e,&hostname):
+      fmt.Printf("  %s: certificate hostname mismatch (not trusted for this address)\n",endpoint)
+      if cert:=hostname.Certificate;cert!=nil{
+       fmt.Printf("  Observed certificate DNS names: %q; subject: %q; issuer: %q\n",cert.DNSNames,cert.Subject.CommonName,cert.Issuer.CommonName)
+       fmt.Printf("  Observed validity: %s to %s\n",cert.NotBefore.UTC().Format(time.RFC3339),cert.NotAfter.UTC().Format(time.RFC3339))
+       fmt.Println("  Observed certificate names are untrusted evidence, not permission to authenticate.")
+      }
      case errors.As(e,&authority):fmt.Printf("  %s: certificate authority not trusted\n",endpoint)
      case errors.As(e,&invalid):fmt.Printf("  %s: certificate invalid: %v\n",endpoint,invalid.Reason)
      default:fmt.Printf("  %s: TLS error: %v\n",endpoint,e)
