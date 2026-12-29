@@ -1,0 +1,42 @@
+name: Android alpha build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Offline engine tests
+        run: bash tests/run.sh
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build debug APK
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify debug APK
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-alpha.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/RIKO-Mobile-Bridge-alpha.apk | tee dist/signature.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/RIKO-Mobile-Bridge-alpha.apk | tee dist/package.txt
+          grep -F "package: name='fr.levif.rikomobile'" dist/package.txt
+          (cd dist && sha256sum RIKO-Mobile-Bridge-alpha.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RIKO-Mobile-Bridge-alpha
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
