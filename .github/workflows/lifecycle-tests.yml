@@ -1,7 +1,7 @@
 name: Order lifecycle regression tests
 on:
   push:
-    branches: [v0.10-paper-ledger]
+    branches: [v0.11-trade-core]
   workflow_dispatch:
 permissions:
   contents: read
