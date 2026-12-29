@@ -3,6 +3,11 @@ package main
 
 import (
  "context"
+ "crypto/rand"
+ "crypto/sha1"
+ "encoding/base64"
+ "io"
+ "net/url"
  "crypto/tls"
  "crypto/x509"
  "errors"
@@ -61,5 +66,30 @@ func main(){
    }
   }
  }
+ // The observed name is not yet a broker-attested identity. Probe only,
+ // with normal CA and hostname verification, never sending credentials.
+ for _,endpoint:=range []string{"www7.pumt5web.com:443","www7.pumt5web.com:700","acd69554582594acd.awsglobalaccelerator.com:700"}{
+  probeWebsocket(endpoint,"www7.pumt5web.com")
+ }
  if count==0{fmt.Println("No matching access point found; request broker-confirmed endpoint.")}
+}
+
+func probeWebsocket(endpoint,identity string){
+ ctx,cancel:=context.WithTimeout(context.Background(),9*time.Second);defer cancel()
+ key:=make([]byte,16);if _,err:=rand.Read(key);err!=nil{return}
+ encoded:=base64.StdEncoding.EncodeToString(key)
+ // Route address and certificate identity are distinct; both must
+ // eventually be independently authorized before any account login.
+ transport:=&http.Transport{TLSClientConfig:&tls.Config{ServerName:identity,MinVersion:tls.VersionTLS12},DialContext:func(ctx context.Context,network,addr string)(net.Conn,error){return (&net.Dialer{Timeout:4*time.Second}).DialContext(ctx,network,endpoint)},TLSHandshakeTimeout:4*time.Second,ResponseHeaderTimeout:4*time.Second,DisableKeepAlives:true,ForceAttemptHTTP2:false}
+ defer transport.CloseIdleConnections()
+ client:=&http.Client{Transport:transport,Timeout:8*time.Second,CheckRedirect:func(r *http.Request,v []*http.Request)error{return http.ErrUseLastResponse}}
+ u:=url.URL{Scheme:"https",Host:identity,Path:"/terminal"}
+ req,err:=http.NewRequestWithContext(ctx,"GET",u.String(),nil);if err!=nil{return}
+ req.Header.Set("Connection","Upgrade");req.Header.Set("Upgrade","websocket");req.Header.Set("Sec-WebSocket-Key",encoded);req.Header.Set("Sec-WebSocket-Version","13");req.Header.Set("Origin","https://"+identity)
+ r,err:=client.Do(req);if err!=nil{fmt.Printf("Verified identity probe %s: %v\n",endpoint,err);return};defer r.Body.Close()
+ hash:=sha1.Sum([]byte(encoded+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+ verified:=r.TLS!=nil&&len(r.TLS.VerifiedChains)>0
+ upgrade:=verified&&r.StatusCode==101&&r.Header.Get("Sec-WebSocket-Accept")==base64.StdEncoding.EncodeToString(hash[:])
+ fmt.Printf("Verified identity probe %s: TLS=%t HTTP=%d WebSocket=%t; no login attempted\n",endpoint,verified,r.StatusCode,upgrade)
+ if r.StatusCode!=101{io.Copy(io.Discard,io.LimitReader(r.Body,1024))}
 }
