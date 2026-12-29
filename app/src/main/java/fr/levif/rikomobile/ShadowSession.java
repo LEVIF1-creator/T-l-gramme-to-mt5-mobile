@@ -48,9 +48,12 @@ final class ShadowSession {
     JSONObject q=new JSONObject((String)method.invoke(null,b.login(),b.password(),b.server(),b.host(),b.mode(),brokerSymbol));
     long now=System.currentTimeMillis();
     if(!q.optBoolean("read_only")||!b.mode().equals(q.optString("profile"))||!brokerSymbol.equals(q.optString("symbol"))||!SignalEngine.fresh(now,q.optLong("received_at"),5000))throw new IllegalStateException();
-    var a=draft.assess(new BigDecimal(q.getString("bid")),new BigDecimal(q.getString("ask")),b.spread(),b.deviation(),now);
-    state=a.eligible()?"CONTRÔLE VALIDÉ":"CONTRÔLE REFUSÉ";
-    detail="Message "+message+" : "+draft.signal().symbol()+" → "+brokerSymbol+" | "+a.reason()+" | "+draft.display();
+    var bid=new BigDecimal(q.getString("bid"));var ask=new BigDecimal(q.getString("ask"));
+    var a=draft.assess(bid,ask,b.spread(),b.deviation(),now);
+    var ref=ObservedSymbolSpec.forSymbol(b.server(),brokerSymbol);
+    var referenceRefusal=a.eligible()?ref.flatMap(r->ObservedSymbolSpec.simulationRefusal(r,draft,bid,ask)):java.util.Optional.<String>empty();
+    state=a.eligible()&&referenceRefusal.isEmpty()?"CONTRÔLE VALIDÉ":"CONTRÔLE REFUSÉ";
+    detail="Message "+message+" : "+draft.signal().symbol()+" → "+brokerSymbol+" | "+referenceRefusal.orElse(a.reason())+" | "+(ref.isPresent()?"Référence manuelle datée ; contrôle non attesté par le serveur. | ":"")+draft.display();
    }catch(Exception|LinkageError ignored){}
    String finalState=state,finalDetail=detail;
    main.post(()->{busy=false;if(token==generation&&binding!=null&&MonitorSession.get(app).active()){
