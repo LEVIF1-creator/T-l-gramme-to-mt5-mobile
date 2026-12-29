@@ -11,7 +11,9 @@ import (
 type managementFake struct{
  *fakeTrade
  deals []mtapi.Deal
+ spec mtapi.Symbol
 }
+func(f *managementFake) Symbol(name string)(mtapi.Symbol,bool){return f.spec,f.spec.Name==name}
 func(f *managementFake) Deals(context.Context,time.Time,time.Time)([]mtapi.Deal,error){return f.deals,nil}
 func managementFixture(action string)(*executionSession,*managementFake,*managementFake,tradeIntent,string){
  before,b,i:=fixture()
@@ -59,4 +61,22 @@ func TestManagementFailClosed(t *testing.T){
  if o,_:=s.manage(id,i);o.state!="SUBMISSION_UNKNOWN"||a.calls!=1{t.Fatal("absence alone proved close")}
  s,a,_,i,id=managementFixture("MODIFY");s.stop()
  if o,_:=s.manage(id,i);o.state!="NOT_SENT"||a.calls!=0{t.Fatal("sent after STOP")}
+}
+
+func TestPartialVolumeAndConfirmation(t *testing.T){
+ for _,test:=range []struct{name string;min,step int64;remaining float64;deals bool;want string;sent int}{
+  {"exact",1000000,1000000,.02,true,"MANAGEMENT_CONFIRMED",1},
+  {"missing specification",0,0,.02,true,"NOT_SENT",0},
+  {"minimum too large",2000000,1000000,.02,true,"NOT_SENT",0},
+  {"wrong increment",1000000,2000000,.02,true,"NOT_SENT",0},
+  {"wrong remaining",1000000,1000000,.01,true,"SUBMISSION_UNKNOWN",1},
+  {"missing deal",1000000,1000000,.02,false,"SUBMISSION_UNKNOWN",1},
+ }{t.Run(test.name,func(t *testing.T){
+  s,a,z,i,id:=managementFixture("PARTIAL")
+  a.spec=mtapi.Symbol{Name:i.symbol,MinVolume:test.min,MaxVolume:100000000,VolumeStep:test.step}
+  z.positions[0].Volume=test.remaining
+  if test.deals{z.deals=[]mtapi.Deal{{Ticket:99,Order:a.result.Order,Position:i.ticket,Symbol:i.symbol,Entry:mtapi.DealEntryOut,Volume:i.volume,Time:time.Now()}}}
+  o,_:=s.manage(id,i)
+  if o.state!=test.want||a.calls!=test.sent{t.Fatalf("%+v calls=%d",o,a.calls)}
+ })}
 }
