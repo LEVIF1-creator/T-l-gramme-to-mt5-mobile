@@ -1,7 +1,7 @@
 name: Unified Telegram and MT5 Android build
 on:
   push:
-    branches: [v0.23-partial-and-pending]
+    branches: [v0.24-release-readiness]
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,7 +9,7 @@ permissions:
 jobs:
   assemble:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 180
     env:
       MTAPI_SHA: '5fa9cb411aadaeac2e5d049c11291dd76518e762'
       MOBILE_SHA: '8278c22f72ca5265d495839eebb0f0512978cd6e'
@@ -79,17 +79,24 @@ jobs:
           grep 'reconcileOpening(' "$RUNNER_TEMP/mt5methods.txt"
           grep 'manageExecution(' "$RUNNER_TEMP/mt5methods.txt"
           grep 'qualificationSnapshot(' "$RUNNER_TEMP/mt5methods.txt"
-      - name: Fetch previously verified artifacts by immutable ID
+      - name: Fetch previously verified TDLib artifact, or request source fallback
+        id: tdlib
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/td" "$RUNNER_TEMP/mt"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18128234373/zip" > "$RUNNER_TEMP/td.zip"
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18128234373/zip" > "$RUNNER_TEMP/td.zip"; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Verified artifact unavailable; rebuilding pinned TDLib sources."
+            exit 0
+          fi
           echo "d21ed7f17f9633a7abf4f7c3b01af8d32bf7c1d204633021991a7397cc588802  $RUNNER_TEMP/td.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/td.zip" -d "$RUNNER_TEMP/td"
           (cd "$RUNNER_TEMP/td" && sha256sum -c SHA256SUMS.txt)
-      - name: Assemble native dependencies and licenses
+          echo "available=true" >> "$GITHUB_OUTPUT"
+      - name: Assemble previously verified TDLib native dependency and licenses
+        if: steps.tdlib.outputs.available == 'true'
         run: |
           set -euo pipefail
           mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/java/org/drinkless/tdlib app/src/main/assets/licenses app/libs
@@ -104,16 +111,29 @@ jobs:
           git -C "$RUNNER_TEMP/td-source" show FETCH_HEAD:example/java/org/drinkless/tdlib/JsonClient.java > app/src/main/java/org/drinkless/tdlib/JsonClient.java
           test -s app/src/main/jniLibs/arm64-v8a/libtdjsonjava.so
           test -s app/libs/mt5bridge.aar
+      - name: Rebuild pinned TDLib from source if artifact expired
+        if: steps.tdlib.outputs.available == 'false'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gperf ninja-build php-cli libssl-dev zlib1g-dev
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" "platforms;android-34"
+          bash scripts/build-tdlib-arm64.sh
+      - name: Validate native inputs and shell recipes
+        run: |
+          test -s app/src/main/jniLibs/arm64-v8a/libtdjsonjava.so
+          test -s app/libs/mt5bridge.aar
+          bash -n scripts/build-tdlib-arm64.sh scripts/provision-signing.sh scripts/sign-release.sh
       - name: Run existing engine tests
         run: bash tests/run.sh
       - name: Compile and package
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
       - name: Verify combined APK
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v0.23-alpha.apk
-          APK=dist/RIKO-Mobile-Bridge-v0.23-alpha.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v0.24-alpha.apk
+          APK=dist/RIKO-Mobile-Bridge-v0.24-alpha.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > dist/signature.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > dist/package.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" > dist/permissions.txt
@@ -123,8 +143,27 @@ jobs:
           if grep -E 'BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE|READ_SMS|RECEIVE_SMS|READ_CONTACTS' dist/permissions.txt; then exit 1; fi
           printf 'TDLib artifact: 18128234373\nMT5: rebuilt from pinned source\nMode: Telegram simulation; automatic read-only MT5 preflight; STOP and filter; trading disabled\n' > dist/provenance.txt
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
-      - name: Sign release candidate with permanent key (if owner has provisioned it)
-        if: github.event_name == 'workflow_dispatch'
+      - name: Test release signing with temporary CI-only key
+        run: |
+          set -euo pipefail
+          umask 077
+          export RIKO_STORE_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$RIKO_STORE_PASSWORD"
+          export RIKO_KEY_PASSWORD="$RIKO_STORE_PASSWORD"
+          export RIKO_KEY_ALIAS=ci-test
+          temp_key="$RUNNER_TEMP/ci-only.p12"
+          keytool -genkeypair -storetype PKCS12 -keystore "$temp_key" -alias "$RIKO_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 1 -dname "CN=CI test only" -storepass:env RIKO_STORE_PASSWORD -keypass:env RIKO_KEY_PASSWORD >/dev/null
+          export RIKO_SIGNING_KEY_B64="$(base64 -w0 "$temp_key")"
+          echo "::add-mask::$RIKO_SIGNING_KEY_B64"
+          export RIKO_CERT_SHA256="$(keytool -exportcert -storetype PKCS12 -keystore "$temp_key" -alias "$RIKO_KEY_ALIAS" -storepass:env RIKO_STORE_PASSWORD | openssl dgst -sha256 -r | awk '{print $1}')"
+          input=app/build/outputs/apk/release/app-release-unsigned.apk
+          bash scripts/sign-release.sh "$input" "$RUNNER_TEMP/test-signed.apk"
+          RIKO_CERT_SHA256="$(printf '%064d' 0)"
+          if bash scripts/sign-release.sh "$input" "$RUNNER_TEMP/mismatch.apk"; then exit 1; fi
+          test ! -f "$RUNNER_TEMP/mismatch.apk"
+          rm -f "$temp_key" "$RUNNER_TEMP/test-signed.apk"
+      - name: Create permanent signed qualification APK
+        if: vars.RIKO_CERT_SHA256 != ''
         env:
           RIKO_SIGNING_KEY_B64: ${{ secrets.RIKO_SIGNING_KEY_B64 }}
           RIKO_STORE_PASSWORD: ${{ secrets.RIKO_STORE_PASSWORD }}
@@ -133,11 +172,23 @@ jobs:
           RIKO_CERT_SHA256: ${{ vars.RIKO_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          bash scripts/sign-release.sh dist/RIKO-Mobile-Bridge-v0.23-alpha.apk dist/RIKO-Mobile-Bridge-signed-candidate.apk
-          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          mkdir -p signed-dist
+          bash scripts/sign-release.sh app/build/outputs/apk/release/app-release-unsigned.apk signed-dist/RIKO-Mobile-Bridge-v0.24-qualification.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs signed-dist/*.apk > signed-dist/signature.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging signed-dist/*.apk > signed-dist/package.txt
+          if grep -F application-debuggable signed-dist/package.txt; then exit 1; fi
+          printf 'Qualification candidate only. Trading locked. Source commit: %s\n' "$GITHUB_SHA" > signed-dist/provenance.txt
+          (cd signed-dist && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: vars.RIKO_CERT_SHA256 != ''
+        with:
+          name: RIKO-Mobile-Bridge-v0.24-permanent-qualification
+          path: signed-dist/
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: RIKO-Mobile-Bridge-v0.23-mobile
+          name: RIKO-Mobile-Bridge-v0.24-debug-test-only
           path: dist/
           if-no-files-found: error
           retention-days: 7
