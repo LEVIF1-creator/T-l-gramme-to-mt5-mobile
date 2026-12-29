@@ -11,7 +11,7 @@ public final class MainActivity extends Activity {
  LinearLayout root; TextView status,journal; EditText symbols,lot,limit,test;
  @Override public void onCreate(Bundle b){super.onCreate(b);
   ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(20),dp(20),dp(20),dp(32));scroll.addView(root);setContentView(scroll);
-  text("RIKO / MOBILE BRIDGE",24);text("3.30.0"+" • TELEGRAM / MT5",14);status=text("",16);
+  text("RIKO / MOBILE BRIDGE",24);text("3.50.0"+" • TELEGRAM / MT5",14);status=text("",16);
   text("Telegram → MT5 • Copie réelle sur activation explicite • Transport expérimental",15);
   text("Connecteurs intégrés : "+(TdGateway.packaged()?"Telegram présent":"Telegram absent")+" / "+(mt5Packaged()?"MT5 présent":"MT5 absent"),14);
   symbols=edit("Symboles Telegram, séparés par des virgules",Store.prefs(this).getString("symbols",""),false);
@@ -40,9 +40,32 @@ public final class MainActivity extends Activity {
   button("Charger un exemple fictif",()->test.setText("BUY EURUSD @ 1.1000\nSL: 1.0950\nTP: 1.1100"));
   button("Interpréter et vérifier",this::preview);
   text("02 / JOURNAL LOCAL",19);journal=text("",14);button("Actualiser",this::refresh);
+  button("Exporter les références RIKO Memory",this::chooseMemoryExport);
   button("Ouvrir MT5 (aucun ordre envoyé)",()->{Intent i=getPackageManager().getLaunchIntentForPackage("net.metaquotes.metatrader5");if(i==null)toast("MT5 introuvable");else startActivity(i);});
   text("Les imports manuels ne peuvent jamais déclencher un ordre réel. Ordres MARKET uniquement ; les messages ambigus et les ordres en attente ne sont pas transmis.",13);
   handleShare(getIntent());refresh();
+ }
+ private static final int MEMORY_EXPORT=503;
+ void chooseMemoryExport(){
+  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+  i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,"riko-opening-references.json");
+  try{startActivityForResult(i,MEMORY_EXPORT);}catch(ActivityNotFoundException e){toast("Sélecteur de fichiers indisponible");}
+ }
+ @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+  super.onActivityResult(requestCode,resultCode,data);
+  if(requestCode!=MEMORY_EXPORT||resultCode!=RESULT_OK||data==null||data.getData()==null)return;
+  final android.net.Uri uri=data.getData();
+  // User-authorized local document export, no network and no execution mutation.
+  new Thread(()->{
+   try(ExecutionJournal db=new ExecutionJournal(getApplicationContext())){
+    JSONObject out=new JSONObject();out.put("schema","RIKO_OPENING_REFERENCES_V1");out.put("rows",db.confirmedOpeningReferences());
+    byte[] bytes=out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    try(java.io.OutputStream stream=getContentResolver().openOutputStream(uri,"wt")){
+     if(stream==null)throw new java.io.IOException("No document stream");stream.write(bytes);
+    }
+    runOnUiThread(()->toast("Références exportées — aucune instruction de trading"));
+   }catch(Exception e){runOnUiThread(()->toast("Export impossible — journal inchangé"));}
+  },"riko-memory-export").start();
  }
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handleShare(i);}
  boolean mt5Packaged(){try{Class.forName("fr.levif.mt5bridge.Mt5bridge",false,getClassLoader());return true;}catch(ClassNotFoundException|LinkageError e){return false;}}

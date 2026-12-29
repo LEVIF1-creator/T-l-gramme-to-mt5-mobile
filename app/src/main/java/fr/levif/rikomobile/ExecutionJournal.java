@@ -47,6 +47,18 @@ final class ExecutionJournal extends SQLiteOpenHelper implements ExecutionDispat
    db.setTransactionSuccessful();return next;
   }finally{db.endTransaction();}
  }
+ /** Export only confirmed openings, not raw Telegram IDs or credentials. */
+ org.json.JSONArray confirmedOpeningReferences() throws org.json.JSONException {
+  org.json.JSONArray out=new org.json.JSONArray();
+  try(Cursor c=getReadableDatabase().rawQuery("SELECT e.id,e.account,e.ticket,e.volume,e.state,o.symbol,o.side,o.received FROM execution e JOIN opening_context o ON e.id=o.id AND e.account=o.account WHERE e.state IN ('OPEN','CLOSED') ORDER BY o.received LIMIT 20001",null)){
+   while(c.moveToNext()){
+    if(out.length()>=20000)throw new IllegalStateException("Export limit exceeded");
+    org.json.JSONObject row=new org.json.JSONObject();
+    row.put("source",c.getString(0));row.put("account",c.getString(1));row.put("ticket",c.getString(2));row.put("volume",c.getString(3));row.put("state",c.getString(4));row.put("symbol",c.getString(5));row.put("side",c.getString(6));row.put("received",c.getLong(7));out.put(row);
+   }
+  }
+  return out;
+ }
  boolean hasUnresolved(String account){
   try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM execution WHERE account=? AND state IN (?,?,?) LIMIT 1",new String[]{account,State.RESERVED.name(),State.SUBMISSION_UNKNOWN.name(),State.ACKNOWLEDGED.name()})){return c.moveToFirst();}
  }
