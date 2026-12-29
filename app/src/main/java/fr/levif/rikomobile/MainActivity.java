@@ -22,6 +22,18 @@ public final class MainActivity extends Activity {
   button("MT5 — recherche, diagnostic et comptes (lecture seule)",()->startActivity(new Intent(this,Mt5Activity.class)));
   button("STOP RIKO — arrêter la surveillance",()->{MonitorSession.get(this).close();stopService(new Intent(this,MonitorService.class));refresh();});
   text("Exécution MT5 : "+CandidateExecutionSession.capability(),13);
+  text("Clôture partielle",19);
+  EditText partial=edit("Pourcentage à clôturer (vide = désactivé)",Store.prefs(this).getString("partial_percent",""),false);
+  button("Enregistrer la règle de clôture partielle",()->{
+   try{
+    String value=partial.getText().toString().strip();
+    PartialPolicy.fraction(value);
+    MonitorSession.get(this).disarm();
+    if(!Store.prefs(this).edit().putString("partial_percent",value).commit())throw new IllegalStateException();
+    toast(value.isEmpty()?"Clôtures partielles désactivées":"Règle enregistrée ; surveillance à réactiver");refresh();
+   }catch(Exception e){toast("Indiquer un pourcentage strictement entre 0 et 100, ou laisser vide.");}
+  });
+  text("Aucune clôture partielle si le volume minimal ou le pas du courtier ne sont pas connus.",13);
   text("01 / SIGNAL",19);
   test=edit("Coller ou partager le texte d’un signal","",true);
   button("Charger un exemple fictif",()->test.setText("BUY EURUSD @ 1.1000\nSL: 1.0950\nTP: 1.1100"));
