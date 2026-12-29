@@ -15,15 +15,23 @@ import (
 func main(){
  ctx,cancel:=context.WithTimeout(context.Background(),45*time.Second);defer cancel()
  httpClient:=&http.Client{Timeout:12*time.Second,CheckRedirect:func(req *http.Request, via []*http.Request)error{return http.ErrUseLastResponse}}
- companies,err:=mtapi.SearchMQ(ctx,"PUPrime",httpClient)
- if err!=nil{fmt.Println("Official directory unavailable:",err);return}
+ var companies []mtapi.CompanyResults
+ for _,query:=range []string{"PUPrime-Demo","PU Prime","PUPrime"}{
+  found,err:=mtapi.SearchMQ(ctx,query,httpClient)
+  if err!=nil{fmt.Println("Official directory lookup unavailable for",query);continue}
+  fmt.Printf("Official directory lookup %q returned %d companies\n",query,len(found))
+  companies=append(companies,found...)
+ }
+ seen:=map[string]bool{}
  count:=0
  for _,company:=range companies{
   for _,s:=range company.Results{
-   if !s.IsDemo||!strings.HasPrefix(strings.ToLower(s.Name),"puprime"){continue}
+   if !strings.EqualFold(s.Name,"PUPrime-Demo"){continue}
+   fmt.Printf("Exact server match: %s; directory demo flag: %t\n",s.Name,s.IsDemo)
    fmt.Printf("Listed demo server: %s (%s)\n",s.Name,company.Company)
    for _,address:=range s.Access{
     if count>=12||ctx.Err()!=nil{break}
+    if seen[address]{continue};seen[address]=true;
     count++
     host,port,e:=net.SplitHostPort(address)
     if e!=nil{host=address;port="443"}
