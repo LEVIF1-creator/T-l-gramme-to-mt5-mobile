@@ -115,7 +115,24 @@ final class CandidateExecutionSession {
     var proof=reconcile(token,source,entry);
     var plan=ManagementPlan.plan(decision,proof,null,null,null);
     if(epoch!=generation)return;
-    main.post(()->Store.log(app,plan.allowed()?"GESTION PRÉPARÉE":"GESTION REFUSÉE","MT5",plan.allowed()?plan.action()+" — position confirmée ; transmission non qualifiée":plan.reason(),""));
+    if(!plan.allowed()){main.post(()->Store.log(app,"GESTION REFUSÉE","MT5",plan.reason(),""));return;}
+    if(!db.recordManagement(key,chat,message,source,plan))return;
+    var result=ManagementDispatch.dispatch(db,key,chat,message,decision.target(),stamp,plan,proof.volume(),()->epoch==generation&&dispatcher!=null,id->{
+     JSONObject p=new JSONObject();
+     p.put("action",plan.action());p.put("side",source.side());p.put("symbol",source.symbol());p.put("source_id",id);p.put("ticket",plan.ticket());p.put("timestamp",stamp);
+     if(plan.volume()!=null)p.put("volume",plan.volume());if(plan.sl()!=null)p.put("sl",plan.sl());if(plan.tp()!=null)p.put("tp",plan.tp());
+     JSONObject response=new JSONObject((String)bridge().getMethod("manageExecution",String.class,String.class,String.class).invoke(null,token,source.id(),p.toString()));
+     var r=switch(response.optString("state")){
+      case "MANAGEMENT_CONFIRMED" -> ManagementDispatch.Result.MANAGEMENT_CONFIRMED;
+      case "NOT_SENT" -> ManagementDispatch.Result.NOT_SENT;
+      case "REJECTED" -> ManagementDispatch.Result.REJECTED;
+      default -> ManagementDispatch.Result.SUBMISSION_UNKNOWN;
+     };
+     return new ManagementDispatch.Receipt(r,response.optString("ticket",""));
+    });
+    if(result==ManagementDispatch.Result.MANAGEMENT_CONFIRMED&&plan.action().equals("CLOSE"))db.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_CLOSED,entry.brokerTicket());
+    if(result==ManagementDispatch.Result.SUBMISSION_UNKNOWN)stop();
+    main.post(()->Store.log(app,"GESTION "+result,"MT5",plan.action()+" — résultat de réconciliation",""));
    }catch(Exception|LinkageError e){stop();}
    finally{admission.set(false);}
   });}catch(RuntimeException e){admission.set(false);stop();}
