@@ -99,7 +99,7 @@ final class CandidateExecutionSession {
   long ticket=Long.parseLong(entry.brokerTicket());
   JSONObject r=new JSONObject((String)bridge().getMethod("reconcileOpening",String.class,String.class,String.class,String.class,long.class).invoke(null,token,source.id(),source.symbol(),source.side(),ticket));
   if(!"OPEN_CONFIRMED".equals(r.optString("state"))||r.optLong("ticket")!=ticket||!source.symbol().equals(r.optString("symbol"))||!source.side().equals(r.optString("side")))return null;
-  return new ManagementPlan.Evidence(ticket,source.symbol(),source.side(),new java.math.BigDecimal(r.getString("entry")),new java.math.BigDecimal(r.getString("volume")),new java.math.BigDecimal(r.getString("sl")),new java.math.BigDecimal(r.getString("tp")),true);
+  return new ManagementPlan.Evidence(ticket,source.symbol(),source.side(),new java.math.BigDecimal(r.getString("entry")),new java.math.BigDecimal(r.getString("volume")),new java.math.BigDecimal(r.getString("sl")),new java.math.BigDecimal(r.getString("tp")),true,new java.math.BigDecimal(r.optString("min_volume","0")),new java.math.BigDecimal(r.optString("volume_step","0")));
  }
  void onManagement(long chat,long message,long stamp,ChannelFilter.Decision decision){
   String key=account,token=sessionToken;
@@ -113,7 +113,8 @@ final class CandidateExecutionSession {
     if(source==null){main.post(()->Store.log(app,"GESTION REFUSÉE","MT5","Signal original non retrouvé",""));return;}
     var entry=db.entry(source.id(),key);
     var proof=reconcile(token,source,entry);
-    var plan=ManagementPlan.plan(decision,proof,null,null,null);
+    var fraction=PartialPolicy.fraction(Store.prefs(app).getString("partial_percent",""));
+    var plan=ManagementPlan.plan(decision,proof,fraction,proof==null?null:proof.minimum(),proof==null?null:proof.step());
     if(epoch!=generation)return;
     if(!plan.allowed()){main.post(()->Store.log(app,"GESTION REFUSÉE","MT5",plan.reason(),""));return;}
     if(!db.recordManagement(key,chat,message,source,plan))return;
