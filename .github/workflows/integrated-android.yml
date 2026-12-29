@@ -1,7 +1,7 @@
 name: Unified Telegram and MT5 Android build
 on:
   push:
-    branches: [v0.28-symbol-decoder]
+    branches: [v0.29-pending-reader]
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,9 +47,11 @@ jobs:
           python3 native/mt5bridge/patch_mtapi.py "$RUNNER_TEMP/mtapi"
           cp native/mt5bridge/upstream_patch/riko_symbol_spec.go.in "$RUNNER_TEMP/mtapi/riko_symbol_spec.go"
           cp native/mt5bridge/upstream_patch/riko_symbol_spec_test.go.in "$RUNNER_TEMP/mtapi/riko_symbol_spec_test.go"
+          cp native/mt5bridge/upstream_patch/riko_pending.go.in "$RUNNER_TEMP/mtapi/riko_pending.go"
+          cp native/mt5bridge/upstream_patch/riko_pending_test.go.in "$RUNNER_TEMP/mtapi/riko_pending_test.go"
           cd "$RUNNER_TEMP/mtapi"
-          gofmt -w trade.go types.go riko_transport_test.go riko_symbol_spec.go riko_symbol_spec_test.go
-          go test -v -run '^TestRiko(MatchingFinalEvent|SymbolSpec)$' .
+          gofmt -w trade.go types.go riko_transport_test.go riko_symbol_spec.go riko_symbol_spec_test.go riko_pending.go riko_pending_test.go
+          go test -v -run '^TestRiko(MatchingFinalEvent|SymbolSpec|PendingEvidence)$' .
       - name: Offline TLS and account isolation tests
         working-directory: native/mt5bridge
         run: |
@@ -135,8 +137,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v0.28-alpha.apk
-          APK=dist/RIKO-Mobile-Bridge-v0.28-alpha.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v0.29-alpha.apk
+          APK=dist/RIKO-Mobile-Bridge-v0.29-alpha.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > dist/signature.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > dist/package.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" > dist/permissions.txt
@@ -176,7 +178,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p signed-dist
-          bash scripts/sign-release.sh app/build/outputs/apk/release/app-release-unsigned.apk signed-dist/RIKO-Mobile-Bridge-v0.28-qualification.apk
+          bash scripts/sign-release.sh app/build/outputs/apk/release/app-release-unsigned.apk signed-dist/RIKO-Mobile-Bridge-v0.29-qualification.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs signed-dist/*.apk > signed-dist/signature.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging signed-dist/*.apk > signed-dist/package.txt
           if grep -F application-debuggable signed-dist/package.txt; then exit 1; fi
@@ -185,13 +187,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: vars.RIKO_CERT_SHA256 != ''
         with:
-          name: RIKO-Mobile-Bridge-v0.28-permanent-qualification
+          name: RIKO-Mobile-Bridge-v0.29-permanent-qualification
           path: signed-dist/
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: RIKO-Mobile-Bridge-v0.28-debug-test-only
+          name: RIKO-Mobile-Bridge-v0.29-debug-test-only
           path: dist/
           if-no-files-found: error
           retention-days: 7
