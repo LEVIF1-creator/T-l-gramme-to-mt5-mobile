@@ -33,7 +33,8 @@ public final class ChannelFilterTest{
   check("Rejet haussier sur le gold : le prix a pris la liquidité au-dessus de 3000.",0,0,IGNORE);
   check("https://example.org/live",0,0,IGNORE);
   check("CLOSE",-100,41,MANAGEMENT);
-  check("CLOSE",0,0,IGNORE);
+  check("CLOSE",0,0,REVIEW);
+  check("CANCEL ORDER",0,0,REVIEW);
   check("SL 3010\nTP 2950",-100,41,MANAGEMENT);
   check("XAUUSD sell 3000\nSL 3010",0,0,IGNORE);
   check("Exemple historique :\n"+sell,0,0,IGNORE);
