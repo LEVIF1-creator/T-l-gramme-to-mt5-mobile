@@ -1,7 +1,7 @@
 name: Native broker execution transport tests
 on:
   push:
-    branches: [v0.26-context-recipe]
+    branches: [v0.27-symbol-reference]
   workflow_dispatch:
 permissions:
   contents: read
