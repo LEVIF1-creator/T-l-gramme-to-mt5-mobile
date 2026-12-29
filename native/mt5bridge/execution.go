@@ -85,6 +85,7 @@ func brokerExecute(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent
  if i.action=="OPEN"{
   if i.ticket!=0||!positive(i.volume)||i.volume>b.maxLots||!validLevels(i.side,i.entry,i.sl,i.tp){return refused,errors.New("opening parameters invalid")}
   if i.kind!="MARKET"&&i.kind!="LIMIT"&&i.kind!="STOP"{return refused,errors.New("order kind invalid")}
+  if !openingSizeAllowed(ctx,c,i.symbol,i.side,i.volume){return refused,errors.New("fresh broker volume rules or instrument trade mode unavailable or incompatible")}
   q,err:=c.SubscribeQuote(ctx,i.symbol);if err!=nil||q.Symbol!=i.symbol||!fresh(q.Time,5*time.Second)||!positive(q.Bid)||!positive(q.Ask)||q.Ask<q.Bid||q.Ask-q.Bid>b.maxSpread{return refused,errors.New("quote invalid")}
   buy:=i.side=="BUY";price:=q.Bid;if buy{price=q.Ask}
   if i.kind=="MARKET"{
