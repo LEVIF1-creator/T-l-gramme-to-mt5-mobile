@@ -15,11 +15,11 @@ final class ExecutionDispatcher {
   Entry advance(String id,String account,Evidence evidence,String ticket);
  }
  interface Sender { Receipt send(Entry reserved,OrderDraft draft) throws Exception; }
- enum Result { DUPLICATE, EXPIRED, NOT_ARMED, BUSY, ACKNOWLEDGED, REJECTED, SUBMISSION_UNKNOWN }
+ enum Result { DUPLICATE, EXPIRED, NOT_ARMED, BUSY, ACKNOWLEDGED, NOT_SENT, REJECTED, SUBMISSION_UNKNOWN }
  record Receipt(Result result,String ticket) {
   Receipt {
    Objects.requireNonNull(result);Objects.requireNonNull(ticket);
-   if(result!=Result.ACKNOWLEDGED&&result!=Result.REJECTED&&result!=Result.SUBMISSION_UNKNOWN)throw new IllegalArgumentException("Invalid receipt");
+   if(result!=Result.ACKNOWLEDGED&&result!=Result.NOT_SENT&&result!=Result.REJECTED&&result!=Result.SUBMISSION_UNKNOWN)throw new IllegalArgumentException("Invalid receipt");
    if(result==Result.ACKNOWLEDGED?!ticket.matches("[1-9][0-9]{0,18}"):!ticket.isEmpty())throw new IllegalArgumentException("Invalid receipt ticket");
   }
  }
@@ -57,6 +57,7 @@ final class ExecutionDispatcher {
   Evidence evidence=switch(receipt.result()){
    case ACKNOWLEDGED -> Evidence.BROKER_ACK;
    case REJECTED -> Evidence.BROKER_REJECT;
+   case NOT_SENT -> Evidence.LOCAL_REFUSED;
    default -> Evidence.REQUEST_INTERRUPTED;
   };
   if(receipt.result()==Result.SUBMISSION_UNKNOWN)stop();
