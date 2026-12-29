@@ -1,7 +1,7 @@
 name: Order lifecycle regression tests
 on:
   push:
-    branches: [v0.17-channel-filter]
+    branches: [v0.18-stop-and-reconciliation]
   workflow_dispatch:
 permissions:
   contents: read
