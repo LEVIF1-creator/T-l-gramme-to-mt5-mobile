@@ -19,6 +19,7 @@ type executionSession struct {
  cancel context.CancelFunc
  client tradeClient
  binding demoBinding
+ freshRead freshPositionReader
  seen map[string]bool
  busy,stopped bool
 }
@@ -127,6 +128,11 @@ func StartExecution(login,password,server,endpoint,group,policy string)(string,e
  b:=demoBinding{login:int64(cfg.Login),server:cfg.Server,group:group,maxLots:p.MaxLots,maxSpread:p.MaxSpread,maxDeviation:p.MaxDeviation,deviationPoints:p.DeviationPoints,verified:true}
  if err!=nil||!verifyAccount(a,cfg)||!accountMatches(a,b){c.Close();return "",errors.New("account or group mismatch")}
  session:=newExecutionSession(c,b)
+ session.freshRead=func(ctx context.Context)(positionReader,func(),error){
+  reader,err:=mtapi.Dial(ctx,cfg)
+  if err!=nil{return nil,nil,err}
+  return reader,func(){reader.Close()},nil
+ }
  activeExecution.mu.Lock()
  if activeExecution.epoch!=epoch||activeExecution.session!=nil{
   activeExecution.mu.Unlock();session.stop();c.Close();return "",errors.New("activation canceled")
@@ -141,12 +147,16 @@ func StartExecution(login,password,server,endpoint,group,policy string)(string,e
 // never travel in an individual order request. No fallback or automatic retry.
 func SubmitExecution(token,raw string)(string,error){
  if !liveExecutionQualified{return "",errors.New("live execution not qualified")}
- activeExecution.mu.Lock()
- s:=activeExecution.session
- valid:=s!=nil&&token==strconv.FormatUint(activeExecution.epoch,10)
- activeExecution.mu.Unlock()
- if !valid{return "",errors.New("execution session inactive")}
+ s,e:=activeSession(token)
+ if e!=nil{return "",e}
  return s.submitJSON(raw)
+}
+func activeSession(token string)(*executionSession,error){
+ activeExecution.mu.Lock()
+ defer activeExecution.mu.Unlock()
+ s:=activeExecution.session
+ if s==nil||token!=strconv.FormatUint(activeExecution.epoch,10){return nil,errors.New("execution session inactive")}
+ return s,nil
 }
 
 // StopExecution invalidates admission immediately. Closing the socket may
