@@ -27,9 +27,10 @@ final class TdGateway {
  private volatile boolean running, closing, ready;
  private Thread worker;
  private Method send,receive;
- private final Map<Long,String> chats=new TreeMap<>();
+ private final Map<Long,String> chats=new java.util.concurrent.ConcurrentSkipListMap<>();
  private volatile Set<Long> allowed=Set.of();
  void allow(Set<Long> ids){allowed=Set.copyOf(ids);}
+ Set<Long> knownChats(){return Set.copyOf(chats.keySet());}
  private int apiId;
  private String apiHash;
  TdGateway(Context app,Events events){this.app=app.getApplicationContext();this.events=events;}
@@ -40,7 +41,7 @@ final class TdGateway {
  synchronized void start(int id,String hash){
   if(running){events.status("Session déjà ouverte");return;}
   if(id<=0||hash==null||!hash.matches("[a-fA-F0-9]{32}")){events.status("API ID / API hash invalides");return;}
-  apiId=id;apiHash=hash;ready=false;closing=false;running=true;
+  chats.clear();apiId=id;apiHash=hash;ready=false;closing=false;running=true;
   worker=new Thread(this::loop,"riko-tdlib");worker.start();
  }
  private JSONObject obj(String type,Object... fields){try{JSONObject o=new JSONObject();o.put("@type",type);for(int i=0;i<fields.length;i+=2)o.put((String)fields[i],fields[i+1]);return o;}catch(JSONException e){throw new IllegalArgumentException(e);}}
