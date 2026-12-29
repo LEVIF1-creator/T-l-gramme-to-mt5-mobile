@@ -10,10 +10,16 @@ import static fr.levif.rikomobile.ExecutionLifecycle.*;
 
 /** Durable isolated order journal. Currently not connected to any broker sender. */
 final class ExecutionJournal extends SQLiteOpenHelper implements ExecutionDispatcher.Journal {
- ExecutionJournal(Context app){super(app.getApplicationContext(),"execution_journal.db",null,2);}
- @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE execution (id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, state TEXT NOT NULL, ticket TEXT NOT NULL, volume TEXT NOT NULL, updated INTEGER NOT NULL)");createOpeningContext(db);}
+ ExecutionJournal(Context app){super(app.getApplicationContext(),"execution_journal.db",null,3);}
+ @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE execution (id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, state TEXT NOT NULL, ticket TEXT NOT NULL, volume TEXT NOT NULL, updated INTEGER NOT NULL)");createOpeningContext(db);createManagementContext(db);}
  private void createOpeningContext(SQLiteDatabase db){db.execSQL("CREATE TABLE opening_context (id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, chat INTEGER NOT NULL, message INTEGER NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL, received INTEGER NOT NULL, UNIQUE(account,chat,message))");}
- @Override public void onUpgrade(SQLiteDatabase db,int from,int to){if(from==1&&to==2){createOpeningContext(db);return;}throw new IllegalStateException("Unsupported journal migration");}
+ private void createManagementContext(SQLiteDatabase db){db.execSQL("CREATE TABLE management_context (id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, opening_id TEXT NOT NULL, chat INTEGER NOT NULL, message INTEGER NOT NULL, target_ticket TEXT NOT NULL, action TEXT NOT NULL)");}
+ @Override public void onUpgrade(SQLiteDatabase db,int from,int to){if(to==3&&(from==1||from==2)){if(from==1)createOpeningContext(db);createManagementContext(db);return;}throw new IllegalStateException("Unsupported journal migration");}
+ boolean recordManagement(String account,long chat,long message,OpeningContext opening,ManagementPlan.Plan plan){
+  if(!account.equals(opening.account())||chat!=opening.chat())throw new IllegalArgumentException("Management context mismatch");
+  ContentValues v=new ContentValues();v.put("id",SignalEngine.hash(account+"|"+chat+"|"+message));v.put("account",account);v.put("opening_id",opening.id());v.put("chat",chat);v.put("message",message);v.put("target_ticket",Long.toString(plan.ticket()));v.put("action",plan.action());
+  return getWritableDatabase().insertWithOnConflict("management_context",null,v,SQLiteDatabase.CONFLICT_IGNORE)!=-1;
+ }
  record OpeningContext(String id,String account,long chat,long message,String symbol,String side,long received){}
  void recordOpening(String account,long chat,long message,OrderDraft draft){
   var e=ExecutionLifecycle.create(account,chat,message,draft);
