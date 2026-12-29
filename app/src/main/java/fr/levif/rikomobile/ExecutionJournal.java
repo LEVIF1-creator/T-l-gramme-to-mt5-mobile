@@ -10,9 +10,26 @@ import static fr.levif.rikomobile.ExecutionLifecycle.*;
 
 /** Durable isolated order journal. Currently not connected to any broker sender. */
 final class ExecutionJournal extends SQLiteOpenHelper implements ExecutionDispatcher.Journal {
- ExecutionJournal(Context app){super(app.getApplicationContext(),"execution_journal.db",null,1);}
- @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE execution (id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, state TEXT NOT NULL, ticket TEXT NOT NULL, volume TEXT NOT NULL, updated INTEGER NOT NULL)");}
- @Override public void onUpgrade(SQLiteDatabase db,int from,int to){throw new IllegalStateException("Unsupported journal migration");}
+ ExecutionJournal(Context app){super(app.getApplicationContext(),"execution_journal.db",null,2);}
+ @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE execution (id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, state TEXT NOT NULL, ticket TEXT NOT NULL, volume TEXT NOT NULL, updated INTEGER NOT NULL)");createOpeningContext(db);}
+ private void createOpeningContext(SQLiteDatabase db){db.execSQL("CREATE TABLE opening_context (id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, chat INTEGER NOT NULL, message INTEGER NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL, received INTEGER NOT NULL, UNIQUE(account,chat,message))");}
+ @Override public void onUpgrade(SQLiteDatabase db,int from,int to){if(from==1&&to==2){createOpeningContext(db);return;}throw new IllegalStateException("Unsupported journal migration");}
+ record OpeningContext(String id,String account,long chat,long message,String symbol,String side,long received){}
+ void recordOpening(String account,long chat,long message,OrderDraft draft){
+  var e=ExecutionLifecycle.create(account,chat,message,draft);
+  ContentValues v=new ContentValues();v.put("id",e.id());v.put("account",account);v.put("chat",chat);v.put("message",message);v.put("symbol",draft.signal().symbol());v.put("side",draft.signal().side());v.put("received",draft.receivedAt());
+  if(getWritableDatabase().insertWithOnConflict("opening_context",null,v,SQLiteDatabase.CONFLICT_IGNORE)==-1){
+   OpeningContext old=opening(account,chat,message);
+   if(old==null||!old.id().equals(e.id())||!old.symbol().equals(draft.signal().symbol())||!old.side().equals(draft.signal().side()))throw new IllegalStateException("Opening context conflict");
+  }
+ }
+ OpeningContext opening(String account,long chat,long message){
+  try(Cursor c=getReadableDatabase().query("opening_context",new String[]{"id","symbol","side","received"},"account=? AND chat=? AND message=?",new String[]{account,Long.toString(chat),Long.toString(message)},null,null,null)){
+   if(!c.moveToFirst())return null;
+   return new OpeningContext(c.getString(0),account,chat,message,c.getString(1),c.getString(2),c.getLong(3));
+  }
+ }
+ Entry entry(String id,String account){return read(getReadableDatabase(),id,account);}
  private ContentValues values(Entry e){ContentValues v=new ContentValues();v.put("id",e.id());v.put("account",e.accountKey());v.put("state",e.state().name());v.put("ticket",e.brokerTicket());v.put("volume",e.volume().toPlainString());v.put("updated",System.currentTimeMillis());return v;}
  public boolean insertValidated(Entry e){if(e.state()!=State.VALIDATED)throw new IllegalArgumentException();return getWritableDatabase().insertWithOnConflict("execution",null,values(e),SQLiteDatabase.CONFLICT_IGNORE)!=-1;}
  Entry read(SQLiteDatabase db,String id,String account){try(Cursor c=db.query("execution",new String[]{"state","ticket","volume"},"id=? AND account=?",new String[]{id,account},null,null,null)){if(!c.moveToFirst())throw new IllegalArgumentException("Unknown order in account");return new Entry(id,account,State.valueOf(c.getString(0)),c.getString(1),new BigDecimal(c.getString(2)));}}
