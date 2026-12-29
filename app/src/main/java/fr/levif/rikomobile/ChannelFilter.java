@@ -10,9 +10,9 @@ import java.util.regex.Pattern;
 final class ChannelFilter {
  enum Kind { OPEN, MANAGEMENT, BREAK_EVEN, PARTIAL, REVIEW, IGNORE }
  record Decision(Kind kind,SignalCommand.Command command,long target,String reason){}
- private static final Pattern BE=Pattern.compile("^(?:[+-]?[0-9]+(?:[.,][0-9]+)?\\s*PIPS\\s+)?(?:SL|STOP LOSS)\\s*(?:=+>|->|→|:|=)?\\s*(?:BE|BREAK[ -]?EVEN)[.!]?$");
- private static final Pattern PARTIAL=Pattern.compile("^(?:TAKE PARTIAL PROFITS(?: NOW)?|CLOSE PARTIAL(?: POSITION)?|PRENDRE (?:DES |LES )?PROFITS PARTIELS|CLOTURE PARTIELLE)[.!]?$");
- private static final Pattern CONDITIONAL=Pattern.compile("^RR\\s*:\\s*[0-9]+(?:[.,][0-9]+)?\\s+THEN\\s+BE[.!]?$");
+ private static final Pattern BE=Pattern.compile("^(?:[+-]?[0-9]+(?:[.,][0-9]+)?\\s*PIPS\\s+)?(?:SL|STOP LOSS)\\s*(?:=+>|->|→|:|=)?\\s*(?:BE|BREAK[ -]?EVEN)\\s*[.!]?$");
+ private static final Pattern PARTIAL=Pattern.compile("^(?:TAKE PARTIAL PROFITS(?: NOW)?|CLOSE PARTIAL(?: POSITION)?|PRENDRE (?:DES |LES )?PROFITS PARTIELS|CLOTURE PARTIELLE)\\s*[.!]?$");
+ private static final Pattern CONDITIONAL=Pattern.compile("^RR\\s*:\\s*[0-9]+(?:[.,][0-9]+)?\\s+THEN\\s+BE\\s*[.!]?$");
  private static final Pattern SINGLE=Pattern.compile("^([A-Z][A-Z0-9._-]{2,19}\\s+(?:BUY|SELL|ACHAT|VENTE)\\s+[0-9]+(?:[.,][0-9]+)?)\\s+(SL\\s+[0-9]+(?:[.,][0-9]+)?)\\s+(TP\\s+[0-9]+(?:[.,][0-9]+)?)$");
  private static Decision out(Kind k,long target,String reason){return new Decision(k,null,target,reason);}
  static Decision classify(long chat,long message,long replyChat,long replyMessage,String raw,Set<String> symbols){
