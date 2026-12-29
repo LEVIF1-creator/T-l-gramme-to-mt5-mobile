@@ -52,9 +52,13 @@ final class MonitorSession {
   if(!active()||stamp<armedAt||!SignalEngine.fresh(System.currentTimeMillis(),stamp,OrderDraft.TTL_MS))return;
   String src=Long.toString(chat);if(!Store.sourceAllowed(app,src))return;
   try{
-   var parsed=SignalCommand.parse(chat,message,replyChat,replyMessage,raw,Store.symbols(app));
-   if(!parsed.ok()){Store.log(app,"REFUS",src,parsed.reason(),"");status="Signal non reconnu";return;}
-   var cmd=parsed.command();if(cmd.kind()!=SignalCommand.Kind.OPEN){Store.log(app,"GESTION DÉTECTÉE",src,cmd.kind()+" — message d’origine "+cmd.target()+" — exécution MT5 non raccordée","");status="Instruction de gestion détectée, aucun ordre transmis";return;}boolean accepted=Store.accept(app,src,cmd.opening(),stamp);
+   var parsed=ChannelFilter.classify(chat,message,replyChat,replyMessage,raw,Store.symbols(app));
+   if(parsed.kind()==ChannelFilter.Kind.IGNORE)return;
+   if(parsed.kind()!=ChannelFilter.Kind.OPEN){
+    Store.log(app,"GESTION À CONTRÔLER",src,parsed.kind()+" — "+parsed.reason()+" — cible "+parsed.target()+" — aucun ordre transmis","");
+    status="Instruction de gestion détectée, aucun ordre transmis";return;
+   }
+   var cmd=parsed.command();boolean accepted=Store.accept(app,src,cmd.opening(),stamp);
    status=accepted?"Signal simulé (message "+message+")":"Signal refusé ou déjà traité";
    if(accepted)ShadowSession.get(app).check(chat,message,Store.latestTelegramDraft(app));
    if(!Store.active(app))disarm();
