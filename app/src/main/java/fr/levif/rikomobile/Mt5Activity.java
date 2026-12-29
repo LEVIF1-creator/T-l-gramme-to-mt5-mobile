@@ -95,12 +95,12 @@ public final class Mt5Activity extends Activity {
    if(!brokerSymbol.equals(q.optString("symbol")))throw new IllegalStateException("Instrument différent");
    String report="Instrument : "+symbol+" → "+brokerSymbol+"\nIdentité du compte : "+q.optBoolean("account_identity")+"\nGroupe renseigné : "+q.optBoolean("group_available")+"\nCotation : "+q.optBoolean("quote_available")+"\nRègles de volume disponibles : "+q.optBoolean("volume_rules_available");
    if(!q.optBoolean("volume_rules_available"))report+="\n"+q.optString("volume_rules_reason","Règles de volume inconnues");
-   if(q.optBoolean("volume_rules_available"))report+="\nMinimum : "+q.optString("min_lots")+"\nMaximum : "+q.optString("max_lots")+"\nPas : "+q.optString("step_lots");
+   if(q.optBoolean("volume_rules_available"))report+="\nMinimum : "+q.optString("min_lots")+"\nMaximum : "+q.optString("max_lots")+"\nPas : "+q.optString("step_lots")+"\nSource : "+q.optString("spec_source")+"\nMode instrument : "+q.optString("trade_mode")+"\nContrat : "+q.optString("contract_size")+"\nPrécision : "+q.optString("digits");
    var observed=ObservedSymbolSpec.forSymbol(s,brokerSymbol);
    if(observed.isPresent()){
     var ref=observed.get();report+="\n\n"+ref.report();
     if(q.optBoolean("volume_rules_available")){
-     boolean same=ref.matchesVolumeRules(new java.math.BigDecimal(q.getString("min_lots")),new java.math.BigDecimal(q.getString("max_lots")),new java.math.BigDecimal(q.getString("step_lots")));
+     boolean same=ref.matchesVolumeRules(new java.math.BigDecimal(q.getString("min_lots")),new java.math.BigDecimal(q.getString("max_lots")),new java.math.BigDecimal(q.getString("step_lots")))&&q.optInt("digits",-1)==ref.digits()&&ref.contract().compareTo(new java.math.BigDecimal(q.getString("contract_size")))==0&&"FULL".equals(q.optString("trade_mode"));
      report+="\nComparaison aux données du connecteur : "+(same?"concordantes":"DIFFÉRENTES");
     }else report+="\nDécodage automatique des volumes : non validé.";
    }
