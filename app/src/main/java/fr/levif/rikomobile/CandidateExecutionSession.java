@@ -23,6 +23,7 @@ final class CandidateExecutionSession {
  private volatile ExecutionDispatcher dispatcher;
  private volatile String account;
  private volatile String sessionToken;
+ private volatile String boundServer;
  private volatile long generation;
  private CandidateExecutionSession(Context c){app=c;}
  private static Class<?> bridge()throws ClassNotFoundException{return Class.forName("fr.levif.mt5bridge.Mt5bridge");}
@@ -47,16 +48,16 @@ final class CandidateExecutionSession {
       public boolean insertValidated(ExecutionLifecycle.Entry e){try(ExecutionJournal db=new ExecutionJournal(app)){return db.insertValidated(e);}}
       public ExecutionLifecycle.Entry advance(String id,String a,ExecutionLifecycle.Evidence e,String ticket){try(ExecutionJournal db=new ExecutionJournal(app)){return db.advance(id,a,e,ticket);}}
      };
-     var d=new ExecutionDispatcher(journal,(reserved,draft)->send(token,reserved,draft));
-     account=key;sessionToken=token;dispatcher=d;d.arm();
+     var d=new ExecutionDispatcher(journal,(reserved,draft)->send(token,reserved,draft,BrokerSymbols.resolve(server,draft.signal().symbol())));
+     account=key;sessionToken=token;boundServer=server;dispatcher=d;d.arm();
     });
    }catch(Exception|LinkageError e){main.post(()->{if(epoch==generation){stop();Store.log(app,"EXÉCUTION REFUSÉE","MT5","Activation impossible ; aucun ordre.","");}});}
   });
  }
- private static Receipt send(String token,ExecutionLifecycle.Entry reserved,OrderDraft draft)throws Exception{
+ private static Receipt send(String token,ExecutionLifecycle.Entry reserved,OrderDraft draft,String brokerSymbol)throws Exception{
   var s=draft.signal();
   JSONObject p=new JSONObject();
-  p.put("action","OPEN");p.put("side",s.side());p.put("kind",s.type());p.put("symbol",s.symbol());p.put("source_id",reserved.id());p.put("volume",draft.volume());p.put("entry",s.entry());p.put("sl",s.sl());p.put("tp",s.tp());p.put("timestamp",draft.receivedAt());
+  p.put("action","OPEN");p.put("side",s.side());p.put("kind",s.type());p.put("symbol",brokerSymbol);p.put("source_id",reserved.id());p.put("volume",draft.volume());p.put("entry",s.entry());p.put("sl",s.sl());p.put("tp",s.tp());p.put("timestamp",draft.receivedAt());
   JSONObject r=new JSONObject((String)bridge().getMethod("submitExecution",String.class,String.class).invoke(null,token,p.toString()));
   return switch(r.optString("state")){
    case "ACKNOWLEDGED" -> new Receipt(Result.ACKNOWLEDGED,r.getString("ticket"));
@@ -73,9 +74,10 @@ final class CandidateExecutionSession {
    if(!admission.compareAndSet(false,true)){Store.log(app,"EXÉCUTION IGNORÉE","MT5","Traitement précédent en cours","");return;}
    worker.submit(()->{
     try{
-     String token=sessionToken;
-     if(token==null||d!=dispatcher)return;
-     try(ExecutionJournal db=new ExecutionJournal(app)){db.recordOpening(key,chat,message,draft);}
+     String token=sessionToken,server=boundServer;
+     if(token==null||server==null||d!=dispatcher)return;
+     String brokerSymbol=BrokerSymbols.resolve(server,draft.signal().symbol());
+     try(ExecutionJournal db=new ExecutionJournal(app)){db.recordOpening(key,chat,message,draft,brokerSymbol);}
      Result result=d.submit(key,chat,message,draft,System.currentTimeMillis());
      if(result==Result.ACKNOWLEDGED){
       try(ExecutionJournal db=new ExecutionJournal(app)){
@@ -140,7 +142,7 @@ final class CandidateExecutionSession {
  }
  private final java.util.concurrent.atomic.AtomicBoolean admission=new java.util.concurrent.atomic.AtomicBoolean();
  synchronized void stop(){
-  generation++;var d=dispatcher;dispatcher=null;account=null;sessionToken=null;if(d!=null)d.stop();
+  generation++;var d=dispatcher;dispatcher=null;account=null;sessionToken=null;boundServer=null;if(d!=null)d.stop();
   try{bridge().getMethod("stopExecution").invoke(null);}catch(Exception|LinkageError ignored){}
  }
 }
