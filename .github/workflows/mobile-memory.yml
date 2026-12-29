@@ -18,3 +18,5 @@ jobs:
       - run: python3 mobile-ai/reconcile.py selftest
 
       - run: python3 mobile-ai/patterns.py selftest
+
+      - run: python3 mobile-ai/guardian.py selftest
