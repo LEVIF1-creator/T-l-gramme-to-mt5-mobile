@@ -35,8 +35,7 @@ final class MonitorSession {
    if(!MonitorService.running||!gateway.ready())throw new IllegalStateException("Service ou Telegram non connecté");
    if(Store.symbols(app).isEmpty())throw new IllegalArgumentException("Instruments non configurés");
    SignalEngine.lot(Store.prefs(app).getString("lot",""));
-   Set<Long> known=new HashSet<>();
-   for(String line:chats.split("\n")){int sep=line.indexOf(" | ");if(sep>0)try{known.add(Long.parseLong(line.substring(0,sep)));}catch(NumberFormatException ignored){}}
+   Set<Long> known=gateway.knownChats();
    Set<Long> ids=new HashSet<>();
    for(String s:channelText.strip().split("[,\\s]+")){long id=Long.parseLong(s);if(id==0||!known.contains(id))throw new IllegalArgumentException("Choisir uniquement les conversations affichées");ids.add(id);}
    if(ids.isEmpty()||ids.size()>50)throw new IllegalArgumentException("1 à 50 conversations");
