@@ -2,10 +2,10 @@
 
 Independent Android Telegram-to-MT5 signal copier (development).
 
-**Current GitHub baseline: source components only, no APK, no live trading.** Previous local prototype 0.3.0 includes notification capture, offline signal validation and experimental MT5 form prefill; it is not yet imported in full.
+**Main 0.5.0:** verified Android debug build, manual share/paste simulation, no notification listener. **Branch v0.5-telegram-direct:** experimental official TDLib adapter, native build and device validation pending. No live trading.
 
 ## Architecture
-- Telegram: authorized channels, TDLib (official client) or Android notification fallback; message IDs, edit handling, recovery.
+- Telegram: authorized channels, TDLib (official client) or explicit manual sharing. Notification access removed. Channel IDs filter new text updates; edits, replay and H24 recovery remain unqualified.
 - Deterministic parser: no guessed price, volume or intent; reject ambiguous inputs.
 - Durable order lifecycle: deduplication, expiry, reconciliation, explicit source-to-position mapping.
 - Risk layer: broker-specific instrument settings, quotes, spread, exposure limits, loss limits, manual emergency stop.
