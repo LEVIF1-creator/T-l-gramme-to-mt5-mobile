@@ -56,6 +56,7 @@ final class MonitorSession {
    if(parsed.kind()==ChannelFilter.Kind.IGNORE)return;
    if(parsed.kind()!=ChannelFilter.Kind.OPEN){
     Store.log(app,"GESTION À CONTRÔLER",src,parsed.kind()+" — "+parsed.reason()+" — cible "+parsed.target()+" — aucun ordre transmis","");
+    CandidateExecutionSession.get(app).onManagement(chat,message,stamp,parsed);
     status="Instruction de gestion détectée, aucun ordre transmis";return;
    }
    var cmd=parsed.command();boolean accepted=Store.accept(app,src,cmd.opening(),stamp);
