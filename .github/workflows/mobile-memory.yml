@@ -9,3 +9,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 mobile-ai/memory.py selftest
+
+      - run: python3 mobile-ai/learning.py selftest
