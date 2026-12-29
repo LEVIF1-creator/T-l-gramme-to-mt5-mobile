@@ -13,7 +13,7 @@ type managementFake struct{
  deals []mtapi.Deal
  spec mtapi.Symbol
 }
-func(f *managementFake) Symbol(name string)(mtapi.Symbol,bool){return f.spec,f.spec.Name==name}
+func(f *managementFake) RikoReadSymbolSpec(_ context.Context,name string)(mtapi.Symbol,uint32,error){return f.spec,4,nil}
 func(f *managementFake) Deals(context.Context,time.Time,time.Time)([]mtapi.Deal,error){return f.deals,nil}
 func managementFixture(action string)(*executionSession,*managementFake,*managementFake,tradeIntent,string){
  before,b,i:=fixture()
