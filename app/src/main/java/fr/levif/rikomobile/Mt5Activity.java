@@ -18,22 +18,34 @@ public final class Mt5Activity extends Activity {
   text("MT5 / COMPTES",24);text("Connexion expérimentale en lecture seule. Utiliser uniquement le mot de passe investisseur. Aucun ordre possible dans cette version.",15);
   profile=new RadioGroup(this);RadioButton demo=new RadioButton(this);demo.setText("DÉMO — lecture seule");demo.setId(View.generateViewId());profile.addView(demo);RadioButton real=new RadioButton(this);real.setText("RÉEL — lecture seule");real.setId(View.generateViewId());profile.addView(real);profile.check(demo.getId());root.addView(profile);
   login=edit("Numéro du compte MT5",false);password=edit("Mot de passe INVESTISSEUR",true);server=edit("Nom exact du serveur MT5",false);host=edit("Point d'accès TLS confirmé par le courtier (hôte:port)",false);
-  status=text("Déconnecté",16);result=text("",15);
+  status=text("Déconnecté",16);result=text("",15);result.setTextIsSelectable(true);
   discover=new Button(this);discover.setText("Rechercher le serveur MT5 officiel");root.addView(discover);discover.setOnClickListener(v->diagnostic(true));
   probe=new Button(this);probe.setText("Tester la connexion sur ce téléphone (sans mot de passe)");root.addView(probe);probe.setOnClickListener(v->diagnostic(false));
   text("L’annuaire fournit des candidats, pas une autorisation de connexion. Ne saisir un point d’accès qu’après confirmation par le courtier.",13);
   refresh=new Button(this);refresh.setText("Lire le compte et les positions");root.addView(refresh);refresh.setOnClickListener(v->snapshot(profile.getCheckedRadioButtonId()==demo.getId()?"DEMO":"REAL_READ_ONLY"));
-  text("Contrôle du dernier signal Telegram (démo, sans ordre)",18);
+  text("Contrôle du dernier signal Telegram (lecture seule, aucun ordre)",18);
   spread=edit("Spread maximal en unité de prix",false);deviation=edit("Écart maximal au signal en unité de prix",false);
   preflight=new Button(this);preflight.setText("Vérifier le signal avec une cotation MT5");root.addView(preflight);
-  preflight.setOnClickListener(v->quoteCheck(profile.getCheckedRadioButtonId()==demo.getId()));
+  preflight.setOnClickListener(v->quoteCheck(profile.getCheckedRadioButtonId()==demo.getId()?"DEMO":"REAL_READ_ONLY"));
+  text("Contrôle automatique : chaque nouveau signal accepté est comparé aux cotations du compte sélectionné. Ne passe aucun ordre. Mot de passe investisseur en mémoire uniquement jusqu’à STOP.",14);
+  Button arm=new Button(this);arm.setText("Activer contrôle automatique MT5 (lecture seule)");root.addView(arm);
+  arm.setOnClickListener(v->{
+   try{
+    String l=login.getText().toString().strip(),p=password.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();
+    var sp=new java.math.BigDecimal(spread.getText().toString().replace(',','.'));var dv=new java.math.BigDecimal(deviation.getText().toString().replace(',','.'));
+    String mode=profile.getCheckedRadioButtonId()==demo.getId()?"DEMO":"REAL_READ_ONLY";
+    if(!ShadowSession.get(this).arm(l,p,s,h,mode,sp,dv))throw new IllegalArgumentException();
+    password.setText("");status.setText("Contrôle automatique armé — aucun ordre. Voir journal au prochain signal.");
+   }catch(Exception e){ShadowSession.get(this).stop();status.setText("Activation refusée : vérifier surveillance, compte et tolérances.");}
+  });
+  Button stop=new Button(this);stop.setText("STOP contrôle automatique MT5");root.addView(stop);stop.setOnClickListener(v->{ShadowSession.get(this).stop();status.setText("Contrôle automatique arrêté.");});
   Button clear=new Button(this);clear.setText("Effacer / changer de compte");root.addView(clear);clear.setOnClickListener(v->clear());
   profile.setOnCheckedChangeListener((g,id)->clear());
-  text("Les comptes ne sont jamais mélangés : changement de profil = effacement du formulaire et du résultat. Identifiants non enregistrés. La nature démo du compte n’est pas encore vérifiée par le courtier.",13);
+  text("Les comptes ne sont jamais mélangés : changement de profil = effacement du formulaire et du résultat. Identifiants non enregistrés sur disque. Le contrôle automatique peut conserver le mot de passe investisseur en mémoire jusqu’à son arrêt. La nature démo du compte n’est pas encore vérifiée par le courtier.",13);
  }
  TextView text(String s,int size){TextView v=new TextView(this);v.setTextSize(size);v.setText(s);root.addView(v);return v;}
  EditText edit(String hint,boolean secret){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);if(secret)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);root.addView(e);return e;}
- void clear(){generation++;login.setText("");password.setText("");server.setText("");host.setText("");result.setText("");status.setText("Déconnecté");busy(false);}
+ void clear(){ShadowSession.get(this).stop();generation++;login.setText("");password.setText("");server.setText("");host.setText("");result.setText("");status.setText("Déconnecté");busy(false);}
  void snapshot(String mode){String l=login.getText().toString().strip(),p=password.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty()){status.setText("Tous les champs sont requis");return;}
   final int attempt=++generation;password.setText("");result.setText("");busy(true);status.setText("Vérification du serveur et lecture...");
   worker.submit(()->{try{
@@ -46,8 +58,7 @@ public final class Mt5Activity extends Activity {
   }catch(ClassNotFoundException|LinkageError e){finishAttempt(attempt,"Connecteur natif absent de cet APK","");}
    catch(Exception e){finishAttempt(attempt,"Connexion refusée ou lecture impossible. Vérifier le point d’accès TLS auprès du courtier.","");}});
  }
- void quoteCheck(boolean demo){
-  if(!demo){status.setText("Contrôle réservé au profil démo");return;}
+ void quoteCheck(String mode){
   OrderDraft draft=Store.latestTelegramDraft(this);if(draft==null||!draft.usable(System.currentTimeMillis())){status.setText("Aucun signal Telegram récent et validé");return;}
   String l=login.getText().toString().strip(),p=password.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();
   if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty()){status.setText("Renseigner le compte investisseur et son point d’accès");return;}
@@ -56,8 +67,8 @@ public final class Mt5Activity extends Activity {
   final int attempt=++generation;password.setText("");result.setText("");refresh.setEnabled(false);preflight.setEnabled(false);status.setText("Lecture d’une cotation MT5...");
   worker.submit(()->{try{
    Class<?> bridge=Class.forName("fr.levif.mt5bridge.Mt5bridge");Method m=bridge.getMethod("quoteSnapshot",String.class,String.class,String.class,String.class,String.class,String.class);
-   JSONObject q=new JSONObject((String)m.invoke(null,l,p,s,h,"DEMO",draft.signal().symbol()));
-   long now=System.currentTimeMillis();if(!q.optBoolean("read_only")||!"DEMO".equals(q.optString("profile"))||!draft.signal().symbol().equals(q.optString("symbol"))||!SignalEngine.fresh(now,q.optLong("received_at"),5000))throw new IllegalStateException();
+   JSONObject q=new JSONObject((String)m.invoke(null,l,p,s,h,mode,draft.signal().symbol()));
+   long now=System.currentTimeMillis();if(!q.optBoolean("read_only")||!mode.equals(q.optString("profile"))||!draft.signal().symbol().equals(q.optString("symbol"))||!SignalEngine.fresh(now,q.optLong("received_at"),5000))throw new IllegalStateException();
    var bid=new java.math.BigDecimal(q.getString("bid"));var ask=new java.math.BigDecimal(q.getString("ask"));
    var check=draft.assess(bid,ask,maxSpread,maxDeviation,now);
    finishAttempt(attempt,check.eligible()?"Contrôles locaux réussis — aucun ordre":"Signal refusé — aucun ordre",draft.display()+"\nBid : "+bid+"\nAsk : "+ask+"\n"+check.reason()+"\nNature du compte non attestée par le courtier.");
