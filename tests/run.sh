@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
+javac --release 17 -d "$OUT" app/src/main/java/fr/levif/rikomobile/SignalEngine.java app/src/main/java/fr/levif/rikomobile/OrderDraft.java tests/EngineTest.java tests/OrderDraftTest.java
+java -cp "$OUT" fr.levif.rikomobile.EngineTest
+java -cp "$OUT" fr.levif.rikomobile.OrderDraftTest
