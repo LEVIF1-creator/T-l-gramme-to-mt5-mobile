@@ -14,3 +14,5 @@ jobs:
 
       - run: python3 mobile-ai/history_capture.py selftest
       - run: bash -n scripts/capture-history-termux.sh
+
+      - run: python3 mobile-ai/reconcile.py selftest

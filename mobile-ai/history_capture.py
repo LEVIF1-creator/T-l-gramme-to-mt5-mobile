@@ -22,8 +22,26 @@ def archive(db, payload):
     if not isinstance(deals,list) or len(deals)>100000 or payload["all_count"]<len(deals):
         raise ValueError("Invalid history")
     db.execute("CREATE TABLE IF NOT EXISTS broker_raw (account TEXT NOT NULL, ticket TEXT NOT NULL, currency TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(account,ticket))")
+    db.execute("CREATE TABLE IF NOT EXISTS account_links (account TEXT PRIMARY KEY, journal_account TEXT NOT NULL UNIQUE)")
+    db.execute("CREATE TABLE IF NOT EXISTS opening_tags (account TEXT NOT NULL,ticket TEXT NOT NULL,tag TEXT NOT NULL,PRIMARY KEY(account,ticket))")
+    journal=payload.get("journal_account")
+    tags=payload.get("opening_tags",{})
+    if journal is not None and not re.fullmatch(r"[a-f0-9]{64}",journal):
+        raise ValueError("Invalid journal account")
+    if not isinstance(tags,dict) or not set(tags).issubset({d["ticket"] for d in deals}):
+        raise ValueError("Invalid opening tags")
     added=0
     with db:
+        if journal is not None:
+            db.execute("INSERT OR IGNORE INTO account_links VALUES (?,?)",(account,journal))
+            if db.execute("SELECT journal_account FROM account_links WHERE account=?",(account,)).fetchone()!=(journal,):
+                raise ValueError("Conflicting journal account")
+        for ticket,tag in tags.items():
+            if not re.fullmatch(r"RIKO-[a-f0-9]{20}",tag):
+                raise ValueError("Invalid opening tag")
+            db.execute("INSERT OR IGNORE INTO opening_tags VALUES (?,?,?)",(account,ticket,tag))
+            if db.execute("SELECT tag FROM opening_tags WHERE account=? AND ticket=?",(account,ticket)).fetchone()!=(tag,):
+                raise ValueError("Conflicting opening tag")
         for deal in deals:
             if not re.fullmatch(r"[1-9][0-9]*",deal["ticket"]) or deal["symbol"]!="XAUUSD.s":
                 raise ValueError("Invalid deal")
