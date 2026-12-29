@@ -20,3 +20,22 @@
 Official MT5 Android symbol properties help: https://www.metatrader5.com/fr/mobile-trading/android/help/quotes
 
 The pinned unofficial mtapi reader does not populate volume fields in its decoded symbol records; no guessed offsets or unverified default lots will be introduced.
+
+## Reference supplied in official MT5 Android properties, 29 December 2026
+
+| Field | Observed value |
+|---|---|
+| Symbol | XAUUSD.s |
+| Trade mode | Full access (instrument property, not credential permission) |
+| Execution | Market |
+| Filling | Immediate or cancel (IOC) |
+| Volume minimum / maximum / step | 0.01 / 100 / 0.01 lot |
+| Contract size | 100 |
+| Digits | 2 |
+| Stops level | 20 points (0.20 price units) |
+| Spread | Floating |
+| Order types | All |
+| Profit/margin currency | USD |
+| Trading sessions as displayed | Mon–Thu 01:01–23:58; Fri 01:01–23:57; weekend closed (server time not independently verified) |
+
+These are dated, user-observed properties. They constrain simulation only, are not a risk limit and do not replace fresh native validation or attest write permissions. A partial close cannot leave or close a volume below 0.01 lot. No raw screenshots or credentials are stored in the repository.
