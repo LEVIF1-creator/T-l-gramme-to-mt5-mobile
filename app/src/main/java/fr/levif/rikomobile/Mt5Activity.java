@@ -96,7 +96,15 @@ public final class Mt5Activity extends Activity {
    String report="Instrument : "+symbol+" → "+brokerSymbol+"\nIdentité du compte : "+q.optBoolean("account_identity")+"\nGroupe renseigné : "+q.optBoolean("group_available")+"\nCotation : "+q.optBoolean("quote_available")+"\nRègles de volume disponibles : "+q.optBoolean("volume_rules_available");
    if(!q.optBoolean("volume_rules_available"))report+="\n"+q.optString("volume_rules_reason","Règles de volume inconnues");
    if(q.optBoolean("volume_rules_available"))report+="\nMinimum : "+q.optString("min_lots")+"\nMaximum : "+q.optString("max_lots")+"\nPas : "+q.optString("step_lots");
-   report+="\nOrdres en attente : "+q.optInt("pending_orders")+"\nIdentification des ordres en attente : "+q.optBoolean("pending_ownership_available")+"\nExécution : "+q.optString("live_capability")+"\nAucun ordre transmis. Ce diagnostic ne confirme pas les droits de trading.";
+   var observed=ObservedSymbolSpec.forSymbol(s,brokerSymbol);
+   if(observed.isPresent()){
+    var ref=observed.get();report+="\n\n"+ref.report();
+    if(q.optBoolean("volume_rules_available")){
+     boolean same=ref.matchesVolumeRules(new java.math.BigDecimal(q.getString("min_lots")),new java.math.BigDecimal(q.getString("max_lots")),new java.math.BigDecimal(q.getString("step_lots")));
+     report+="\nComparaison aux données du connecteur : "+(same?"concordantes":"DIFFÉRENTES");
+    }else report+="\nDécodage automatique des volumes : non validé.";
+   }
+   report+="\n\nOrdres en attente : "+q.optInt("pending_orders")+"\nIdentification des ordres en attente : "+q.optBoolean("pending_ownership_available")+"\nExécution : "+q.optString("live_capability")+"\nAucun ordre transmis. Ce diagnostic ne confirme pas les droits de trading.";
    finishQualification(attempt,"Qualification terminée",report);
   }catch(Exception|LinkageError e){finishQualification(attempt,"Qualification indisponible","Connexion ou données indisponibles. Aucun ordre transmis.");}});
  }
