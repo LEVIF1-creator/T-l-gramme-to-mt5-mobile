@@ -68,7 +68,7 @@ func(s *executionSession) manage(original string,i tradeIntent)(tradeOutcome,err
  defer func(){s.mu.Lock();s.busy=false;s.mu.Unlock()}()
  c,closeFn,e:=reader(ctx);if e!=nil{return refused,e}
  proof,e:=readOpening(ctx,c,s.binding,original,i.symbol,i.side,i.ticket)
- if e!=nil||proof.State!="OPEN_CONFIRMED"{closeFn();return refused,errors.New("ownership unconfirmed")}
+ if e!=nil||(proof.State!="OPEN_CONFIRMED"&&!(proof.State=="OWNED_UNPROTECTED"&&(i.action=="CLOSE"||i.action=="MODIFY"))){closeFn();return refused,errors.New("ownership unconfirmed")}
  if !fresh(i.timestamp,5*time.Minute)||ctx.Err()!=nil{closeFn();return refused,errors.New("stopped or expired")}
  if i.action=="PARTIAL"{
   spec,mode,ok:=readVolumeRules(ctx,c,i.symbol)

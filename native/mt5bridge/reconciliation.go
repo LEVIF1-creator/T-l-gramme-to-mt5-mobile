@@ -39,8 +39,10 @@ func findOwnedPosition(positions []mtapi.Position,sourceID,symbol,side string,ti
  }
  if count!=1||match.Ticket!=ticket||match.Comment!=comment||match.Symbol!=symbol{return absent,nil}
  if (side=="BUY"&&match.Type!=mtapi.TypeBuy)||(side=="SELL"&&match.Type!=mtapi.TypeSell){return absent,nil}
- if !positive(match.Price)||!positive(match.Volume)||!positive(match.SL)||!positive(match.TP){return absent,nil}
- return openingEvidence{State:"OPEN_CONFIRMED",Ticket:match.Ticket,Symbol:match.Symbol,Side:side,Entry:match.Price,Volume:match.Volume,SL:match.SL,TP:match.TP},nil
+ if !positive(match.Price)||!positive(match.Volume){return absent,nil}
+ state:="OPEN_CONFIRMED"
+ if !positive(match.SL)||!positive(match.TP){state="OWNED_UNPROTECTED"}
+ return openingEvidence{State:state,Ticket:match.Ticket,Symbol:match.Symbol,Side:side,Entry:match.Price,Volume:match.Volume,SL:match.SL,TP:match.TP},nil
 }
 
 type positionReader interface{
@@ -53,7 +55,7 @@ func readOpening(ctx context.Context,c positionReader,b demoBinding,sourceID,sym
  positions,e:=c.Positions(ctx)
  if e!=nil{return openingEvidence{State:"UNCONFIRMED"},errors.New("position evidence unavailable")}
  proof,e:=findOwnedPosition(positions,sourceID,symbol,side,ticket)
- if e==nil&&proof.State=="OPEN_CONFIRMED"{
+ if e==nil&&(proof.State=="OPEN_CONFIRMED"||proof.State=="OWNED_UNPROTECTED"){
   if spec,_,ok:=readVolumeRules(ctx,c,symbol);ok{
    proof.MinVolume=float64(spec.MinVolume)/lotUnit
    proof.VolumeStep=float64(spec.VolumeStep)/lotUnit

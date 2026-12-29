@@ -18,7 +18,7 @@ func TestOwnedPositionEvidence(t *testing.T){
   {"wrong side",[]mtapi.Position{p},"SELL",23,"UNCONFIRMED"},
   {"duplicate",[]mtapi.Position{p,p},"BUY",23,"UNCONFIRMED"},
   {"manual position",[]mtapi.Position{{Ticket:23,Symbol:i.symbol,Type:mtapi.TypeBuy,Price:1.1,Volume:0.01,SL:1.095,TP:1.11}},"BUY",23,"UNCONFIRMED"},
-  {"missing protection",[]mtapi.Position{{Ticket:23,Symbol:i.symbol,Type:mtapi.TypeBuy,Price:1.1,Volume:0.01,SL:0,TP:1.11,Comment:p.Comment}},"BUY",23,"UNCONFIRMED"},
+  {"missing protection",[]mtapi.Position{{Ticket:23,Symbol:i.symbol,Type:mtapi.TypeBuy,Price:1.1,Volume:0.01,SL:0,TP:1.11,Comment:p.Comment}},"BUY",23,"OWNED_UNPROTECTED"},
  }
  for _,c:=range cases{t.Run(c.name,func(t *testing.T){
   f.positions=c.pos

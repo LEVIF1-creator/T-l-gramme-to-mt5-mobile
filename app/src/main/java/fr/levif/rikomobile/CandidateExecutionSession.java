@@ -123,7 +123,7 @@ final class CandidateExecutionSession {
   if(source==null||entry==null||(!entry.state().equals(ExecutionLifecycle.State.ACKNOWLEDGED)&&!entry.state().equals(ExecutionLifecycle.State.OPEN)))return null;
   long ticket=Long.parseLong(entry.brokerTicket());
   JSONObject r=new JSONObject((String)bridge().getMethod("reconcileOpening",String.class,String.class,String.class,String.class,long.class).invoke(null,token,source.id(),source.symbol(),source.side(),ticket));
-  if(!"OPEN_CONFIRMED".equals(r.optString("state"))||r.optLong("ticket")!=ticket||!source.symbol().equals(r.optString("symbol"))||!source.side().equals(r.optString("side")))return null;
+  if((!"OPEN_CONFIRMED".equals(r.optString("state"))&&!"OWNED_UNPROTECTED".equals(r.optString("state")))||r.optLong("ticket")!=ticket||!source.symbol().equals(r.optString("symbol"))||!source.side().equals(r.optString("side")))return null;
   return new ManagementPlan.Evidence(ticket,source.symbol(),source.side(),new java.math.BigDecimal(r.getString("entry")),new java.math.BigDecimal(r.getString("volume")),new java.math.BigDecimal(r.getString("sl")),new java.math.BigDecimal(r.getString("tp")),true,new java.math.BigDecimal(r.optString("min_volume","0")),new java.math.BigDecimal(r.optString("volume_step","0")));
  }
  void onManagement(long chat,long message,long stamp,ChannelFilter.Decision decision){
