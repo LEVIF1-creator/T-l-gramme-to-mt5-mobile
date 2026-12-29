@@ -45,7 +45,7 @@ final class MonitorSession {
   }catch(Exception e){disarm();status="Activation refusée : configuration ou connexion incomplète";}
  }
  boolean active(){return armed&&MonitorService.running&&gateway.ready()&&Store.active(app);}
- void disarm(){armed=false;armedAt=0;gateway.allow(Set.of());ShadowSession.get(app).stop();Store.prefs(app).edit().putBoolean("active",false).commit();}
+ void disarm(){armed=false;armedAt=0;gateway.allow(Set.of());ShadowSession.get(app).stop();CandidateExecutionSession.get(app).stop();Store.prefs(app).edit().putBoolean("active",false).commit();}
  void close(){disarm();gateway.close();status="Fermeture de la session";}
  void logout(){disarm();gateway.logout();}
  void receive(long chat,long message,long stamp,long replyChat,long replyMessage,String raw){
@@ -60,7 +60,7 @@ final class MonitorSession {
    }
    var cmd=parsed.command();boolean accepted=Store.accept(app,src,cmd.opening(),stamp);
    status=accepted?"Signal simulé (message "+message+")":"Signal refusé ou déjà traité";
-   if(accepted)ShadowSession.get(app).check(chat,message,Store.latestTelegramDraft(app));
+   if(accepted){var draft=Store.latestTelegramDraft(app);ShadowSession.get(app).check(chat,message,draft);CandidateExecutionSession.get(app).onOpen(chat,message,draft);}
    if(!Store.active(app))disarm();
   }catch(RuntimeException e){disarm();status="Surveillance arrêtée : erreur de stockage";}
  }
