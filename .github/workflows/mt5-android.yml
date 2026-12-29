@@ -1,0 +1,84 @@
+name: MT5 Android connector validation
+on:
+  push:
+    branches: [v0.6-mt5-demo]
+    paths: ['native/mt5bridge/**', 'app/**', '.github/workflows/mt5-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MTAPI_SHA: '5fa9cb411aadaeac2e5d049c11291dd76518e762'
+      MOBILE_SHA: '8278c22f72ca5265d495839eebb0f0512978cd6e'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Fetch pinned upstream
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mtapi"
+          git -C "$RUNNER_TEMP/mtapi" init
+          git -C "$RUNNER_TEMP/mtapi" remote add origin https://github.com/voorz/mtapi.git
+          git -C "$RUNNER_TEMP/mtapi" fetch --depth 1 origin "$MTAPI_SHA"
+          git -C "$RUNNER_TEMP/mtapi" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/mtapi" rev-parse HEAD)" = "$MTAPI_SHA"
+          mkdir -p app/src/main/assets/licenses
+          cp "$RUNNER_TEMP/mtapi/LICENSE" app/src/main/assets/licenses/MTAPI.txt
+      - name: Offline TLS and account isolation tests
+        working-directory: native/mt5bridge
+        run: |
+          set -euo pipefail
+          go mod edit -replace=github.com/voorz/mtapi="$RUNNER_TEMP/mtapi"
+          go mod tidy
+          go test -v ./...
+          go vet ./...
+      - name: Existing Java tests
+        run: bash tests/run.sh
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018'
+      - name: Compile Android account screen
+        run: gradle --no-daemon :app:compileDebugJavaWithJavac
+      - name: Generate MT5 Android library
+        working-directory: native/mt5bridge
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          go install "golang.org/x/mobile/cmd/gomobile@$MOBILE_SHA"
+          go install "golang.org/x/mobile/cmd/gobind@$MOBILE_SHA"
+          go get "golang.org/x/mobile/bind@$MOBILE_SHA"
+          mkdir -p "$GITHUB_WORKSPACE/app/libs"
+          gomobile bind -target=android/arm64 -androidapi=33 -javapkg=fr.levif -o "$GITHUB_WORKSPACE/app/libs/mt5bridge.aar" .
+          unzip -p "$GITHUB_WORKSPACE/app/libs/mt5bridge.aar" classes.jar > "$RUNNER_TEMP/mt5classes.jar"
+          javap -classpath "$RUNNER_TEMP/mt5classes.jar" fr.levif.mt5bridge.Mt5bridge | grep 'snapshot('
+      - name: Assemble and verify MT5 read-only APK
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:assembleDebug
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-MT5-readonly-alpha.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/RIKO-Mobile-Bridge-MT5-readonly-alpha.apk > dist/signature.txt
+          unzip -Z1 dist/RIKO-Mobile-Bridge-MT5-readonly-alpha.apk | grep -Fx lib/arm64-v8a/libgojni.so
+          cp app/libs/mt5bridge.aar dist/
+          (cd dist && sha256sum *.apk *.aar > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RIKO-MT5-readonly-alpha
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
