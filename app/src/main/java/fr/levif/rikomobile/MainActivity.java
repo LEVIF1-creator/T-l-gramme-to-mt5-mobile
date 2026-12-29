@@ -12,11 +12,12 @@ public final class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(20),dp(20),dp(20),dp(32));scroll.addView(root);setContentView(scroll);
   text("RIKO / MOBILE BRIDGE",24);text("0.5.0-alpha • SIMULATION LOCALE",14);status=text("",16);
-  text("Aucun accès aux notifications, contacts, SMS ou compte Telegram. Partager ou coller un signal pour le tester.",15);
+  text("Aucun accès aux notifications, contacts ou SMS. Partager un signal ou connecter volontairement Telegram via TDLib.",15);
   symbols=edit("Symboles exacts MT5, séparés par des virgules",Store.prefs(this).getString("symbols",""),false);
   lot=edit("Volume en lots (simulation)",Store.prefs(this).getString("lot",""),false);
   limit=edit("Limite de simulations par jour",String.valueOf(Store.prefs(this).getInt("limit",5)),false);
   button("Enregistrer",()->{if(save())toast("Configuration enregistrée");});
+  button("Connexion Telegram directe (expérimentale)",()->{if(save())startActivity(new Intent(this,TdActivity.class));});
   text("01 / SIGNAL",19);
   test=edit("Coller ou partager le texte d’un signal","",true);
   button("Charger un exemple fictif",()->test.setText("BUY EURUSD @ 1.1000\nSL: 1.0950\nTP: 1.1100"));
