@@ -25,6 +25,7 @@ type tradeClient interface {
  BuyStop(context.Context,string,float64,float64,mtapi.TradeOptions)(mtapi.TradeResult,error)
  SellStop(context.Context,string,float64,float64,mtapi.TradeOptions)(mtapi.TradeResult,error)
  ClosePosition(context.Context,int64,*mtapi.PositionRef,mtapi.TradeOptions)(mtapi.TradeResult,error)
+ PartialClose(context.Context,int64,float64,*mtapi.PositionRef,mtapi.TradeOptions)(mtapi.TradeResult,error)
  ModifyPosition(context.Context,int64,*float64,*float64,*mtapi.PositionRef)(mtapi.TradeResult,error)
  CancelOrder(context.Context,int64,*mtapi.OrderRef)(mtapi.TradeResult,error)
 }
@@ -89,6 +90,7 @@ func brokerExecute(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent
   if i.kind=="MARKET"{
    if math.Abs(price-i.entry)>b.maxDeviation||!validLevels(i.side,price,i.sl,i.tp)||!validLevels(i.side,map[bool]float64{true:q.Bid,false:q.Ask}[buy],i.sl,i.tp){return refused,errors.New("price or protection outside limits")}
   }else if (i.kind=="LIMIT"&&((buy&&i.entry>=q.Ask)||(!buy&&i.entry<=q.Bid)))||(i.kind=="STOP"&&((buy&&i.entry<=q.Ask)||(!buy&&i.entry>=q.Bid))){return refused,errors.New("pending order on wrong side")}
+  if ctx.Err()!=nil{return refused,ctx.Err()}
   opts.SL=i.sl;opts.TP=i.tp
   var r mtapi.TradeResult
   switch i.kind+"/"+i.side {
@@ -104,15 +106,28 @@ func brokerExecute(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent
  if i.ticket<=0{return refused,errors.New("journal ticket required")}
  if i.action=="CANCEL"{
   orders,err:=c.Orders(ctx);if err!=nil{return refused,errors.New("orders unavailable")}
-  for _,o:=range orders{if o.Ticket==i.ticket&&o.Symbol==i.symbol{r,e:=c.CancelOrder(ctx,i.ticket,nil);return classify(r,e),nil}}
+  for _,o:=range orders{if o.Ticket==i.ticket&&o.Symbol==i.symbol{if ctx.Err()!=nil{return refused,ctx.Err()};r,e:=c.CancelOrder(ctx,i.ticket,nil);return classify(r,e),nil}}
   return refused,errors.New("matching pending order not found")
  }
- if i.action!="CLOSE"&&i.action!="MODIFY"{return refused,errors.New("unsupported action")}
+ if i.action!="CLOSE"&&i.action!="MODIFY"&&i.action!="BREAK_EVEN"&&i.action!="PARTIAL"{return refused,errors.New("unsupported action")}
  positions,err:=c.Positions(ctx);if err!=nil{return refused,errors.New("positions unavailable")}
  for _,p:=range positions{
   if p.Ticket!=i.ticket||p.Symbol!=i.symbol{continue}
   q,e:=c.SubscribeQuote(ctx,i.symbol);if e!=nil||q.Symbol!=i.symbol||!fresh(q.Time,5*time.Second)||!positive(q.Bid)||!positive(q.Ask)||q.Ask<q.Bid{return refused,errors.New("quote unavailable")}
+  if ctx.Err()!=nil{return refused,ctx.Err()}
   if i.action=="CLOSE"{r,e:=c.ClosePosition(ctx,i.ticket,nil,opts);return classify(r,e),nil}
+  if i.action=="PARTIAL"{
+   // Caller must supply a volume validated against the broker's
+   // minimum and step; never invent a fraction or close everything.
+   if !positive(i.volume)||!positive(p.Volume)||i.volume>=p.Volume{return refused,errors.New("explicit partial volume required")}
+   r,e:=c.PartialClose(ctx,i.ticket,i.volume,nil,opts);return classify(r,e),nil
+  }
+  if i.action=="BREAK_EVEN"{
+   if !positive(p.Price)||!positive(p.TP){return refused,errors.New("verified opening price and existing TP required")}
+   i.sl=p.Price;i.tp=p.TP
+   // Do not worsen a stop that is already beyond entry.
+   if (p.Type==mtapi.TypeBuy&&p.SL>=i.sl)||(p.Type==mtapi.TypeSell&&p.SL>0&&p.SL<=i.sl){return refused,errors.New("stop already at or beyond break-even")}
+  }
   // Both explicit protections required: do not infer a missing level
   // from a potentially stale or incomplete cached position.
   side:="BUY";reference:=q.Bid;if p.Type==mtapi.TypeSell{side="SELL";reference=q.Ask}else if p.Type!=mtapi.TypeBuy{return refused,errors.New("position type invalid")}
