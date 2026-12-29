@@ -77,6 +77,7 @@ final class CandidateExecutionSession {
  void onOpen(long chat,long message,OrderDraft draft){
   var d=dispatcher;var key=account;
   if(d==null||key==null||draft==null||draft.receivedAt()<armedAt)return;
+  if(!d.acceptsOpenings()){Store.log(app,"OUVERTURE BLOQUÉE","MT5","Gestion des positions identifiées uniquement.","");return;}
   if(!draft.signal().type().equals("MARKET")){Store.log(app,"ORDRE NON PRIS EN CHARGE","MT5","LIMIT/STOP : non transmis dans cette version.","");return;}
   final long epoch=generation;
   try{
@@ -84,7 +85,7 @@ final class CandidateExecutionSession {
     try{
      String token=sessionToken,server=boundServer;
      java.math.BigDecimal maxDeviation=boundMaxDeviation;
-     if(epoch!=generation||token==null||server==null||maxDeviation==null||d!=dispatcher)return;
+     if(epoch!=generation||token==null||server==null||maxDeviation==null||d!=dispatcher||!d.acceptsOpenings())return;
      if(!draft.usable(System.currentTimeMillis())){Store.log(app,"SIGNAL EXPIRÉ","MT5","Aucun ordre transmis.","");return;}
      String brokerSymbol=BrokerSymbols.resolve(server,draft.signal().symbol());
      try(ExecutionJournal db=new ExecutionJournal(app)){db.recordOpening(key,chat,message,draft,brokerSymbol);}

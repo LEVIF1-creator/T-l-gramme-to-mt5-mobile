@@ -30,6 +30,7 @@ final class ExecutionDispatcher {
  ExecutionDispatcher(Journal journal,Sender sender){this.journal=Objects.requireNonNull(journal);this.sender=Objects.requireNonNull(sender);}
  void arm(){if(!busy.get()){epoch.incrementAndGet();armed.set(true);}}
  void stop(){armed.set(false);epoch.incrementAndGet();}
+ boolean acceptsOpenings(){return armed.get();}
  Result submit(String account,long chat,long message,OrderDraft draft,long now){
   if(!armed.get())return Result.NOT_ARMED;
   if(!busy.compareAndSet(false,true))return Result.BUSY;
