@@ -95,12 +95,19 @@ final class CandidateExecutionSession {
        var source=db.opening(key,chat,message);
        var entry=db.entry(source.id(),key);
        var evidence=reconcile(token,source,entry);
-       if(evidence==null||evidence.volume().compareTo(draft.volume())!=0||evidence.sl().compareTo(draft.signal().sl())!=0||evidence.tp().compareTo(draft.signal().tp())!=0){stop();main.post(()->Store.log(app,"RÉCONCILIATION REQUISE","MT5","Ordre accepté mais position non confirmée ; arrêt préventif.",""));return;}
+       if(evidence==null){stop();alert("RÉCONCILIATION REQUISE","Ordre accepté mais position non confirmée ; vérifier MT5.");return;}
+       if(evidence.volume().compareTo(draft.volume())!=0||evidence.sl().compareTo(draft.signal().sl())!=0||evidence.tp().compareTo(draft.signal().tp())!=0){
+        db.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_OPEN,entry.brokerTicket());
+        d.stop();
+        if(epoch==generation&&dispatcher==d)state="OUVERTURES BLOQUÉES — PROTECTION OU VOLUME NON CONFORME";
+        alert("POSITION NON CONFORME","Volume ou SL/TP différent du signal ; vérifier MT5 immédiatement.");
+        return;
+       }
        db.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_OPEN,entry.brokerTicket());
        if(evidence.entry().subtract(draft.signal().entry()).abs().compareTo(maxDeviation)>0){
         d.stop();
         if(epoch==generation&&dispatcher==d)state="OUVERTURES BLOQUÉES — ÉCART DE PRIX CONFIRMÉ";
-        main.post(()->Store.log(app,"ÉCART DE PRIX CONFIRMÉ","MT5","Position existante conservée ; nouvelles ouvertures bloquées. Vérifier le terminal.",""));
+        alert("ÉCART DE PRIX CONFIRMÉ","Position existante conservée ; nouvelles ouvertures bloquées. Vérifier MT5.");
         return;
        }
       }
@@ -153,6 +160,19 @@ final class CandidateExecutionSession {
     main.post(()->Store.log(app,"GESTION "+result,"MT5",plan.action()+" — résultat de réconciliation",""));
    }catch(Exception|LinkageError e){stop();Store.log(app,"ARRÊT MT5","MT5","Erreur de gestion ; vérifier le terminal.","");}
   });}catch(RuntimeException e){stop();Store.log(app,"ARRÊT MT5","MT5","File de gestion saturée.","");}
+ }
+ private void alert(String title,String message){
+  Store.log(app,title,"MT5",message,"");
+  main.post(()->{
+   try{
+    android.app.NotificationManager nm=app.getSystemService(android.app.NotificationManager.class);
+    String channel="riko_execution_alerts";
+    nm.createNotificationChannel(new android.app.NotificationChannel(channel,"RIKO — anomalies de copie",android.app.NotificationManager.IMPORTANCE_HIGH));
+    android.content.Intent intent=new android.content.Intent(app,MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+    android.app.PendingIntent open=android.app.PendingIntent.getActivity(app,703,intent,android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+    nm.notify(703,new android.app.Notification.Builder(app,channel).setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title).setContentText(message).setStyle(new android.app.Notification.BigTextStyle().bigText(message)).setContentIntent(open).setAutoCancel(true).build());
+   }catch(RuntimeException ignored){}
+  });
  }
  synchronized void stop(){
   generation++;starting=false;armedAt=0;state="ARRÊTÉ — vérifier toute position déjà ouverte";worker.getQueue().clear();var d=dispatcher;dispatcher=null;account=null;sessionToken=null;boundServer=null;boundMaxDeviation=null;if(d!=null)d.stop();
