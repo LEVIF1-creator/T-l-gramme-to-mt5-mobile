@@ -39,3 +39,26 @@ The pinned unofficial mtapi reader does not populate volume fields in its decode
 | Trading sessions as displayed | Mon–Thu 01:01–23:58; Fri 01:01–23:57; weekend closed (server time not independently verified) |
 
 These are dated, user-observed properties. They constrain simulation only, are not a risk limit and do not replace fresh native validation or attest write permissions. A partial close cannot leave or close a volume below 0.01 lot. No raw screenshots or credentials are stored in the repository.
+
+## Qualification decision — 29 December 2026
+
+The owner has supplied the exact instrument reference. No additional screenshots or re-entry of those properties are needed for this stage. The following items remain independent:
+
+| Requirement | Evidence / decision |
+|---|---|
+| Account and quote access | Owner reports positive read-only tests on device; not evidence of order permissions |
+| Volume, precision, stops and filling reference | Dated MT5 Android properties; simulation checks only |
+| Live specification decoding | Not verified; the pinned library does not populate volume limits |
+| Trading authorization | Not established by an investor login or instrument trade mode |
+| Pending order identity | Unverified; zero pending orders does not establish cancellation support |
+| Real execution | Locked; do not activate based on UI metadata or mocked tests |
+
+Public interface review: PU Prime documents MetaTrader Web and its proprietary WebTrader as interactive platforms, not a retail programmatic API contract. MetaQuotes documents algorithmic trading in the desktop MQL5 environment, and its WebTerminal as a browser trading interface. A broker-supported programmatic route for this account, operating solely on Android, has not been established. Do not silently substitute an external paid service, a desktop terminal, or a credential proxy.
+
+Sources:
+- https://helpcenter.puprime.com/hc/en-001/articles/6041990694159-How-do-I-access-PU-Web-Trader
+- https://www.metatrader5.com/fr/automated-trading
+- https://www.metaquotes.com/es/company/news/5341
+- https://www.metatrader5.com/en/terminal/help/trading/market_watch
+
+Release gate: do not claim readiness until verified account execution rights, complete instrument rules, exact transaction correlation, independent broker-state confirmation and safe device lifecycle have been demonstrated. No actual order has been submitted. Continue using the signed qualification candidate solely for read-only observation and simulation. The owner retains control of credentials and any future activation.
