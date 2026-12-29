@@ -24,3 +24,6 @@ Independent Android Telegram-to-MT5 signal copier (development).
 - https://metaapi.cloud/docs/client/ (optional commercial cloud adapter, not enabled)
 
 Original implementation; third-party code may be incorporated only after license review. No proprietary Signal Copier code or credentials in this public repository.
+
+## Branch v0.6-mt5-demo
+Independent native MTAPI connector candidate for Android, with verified TLS, explicit broker endpoint, investor-password read-only access, separate demo and real views. No order placement; no connection has been verified against a broker. The TDLib native build remains separate. Main screen permits screenshots; authentication views remain protected. See native/mt5bridge/UPSTREAM.md.
