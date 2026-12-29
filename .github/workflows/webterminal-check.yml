@@ -1,0 +1,20 @@
+name: Official MT5 web terminal compatibility
+on:
+  push:
+    branches: [v0.12-broker-transport]
+    paths: ['native/mt5bridge/cmd/webterminalcheck/**','.github/workflows/webterminal-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: HTTPS and public WebSocket handshake only
+        run: go run native/mt5bridge/cmd/webterminalcheck/main.go
