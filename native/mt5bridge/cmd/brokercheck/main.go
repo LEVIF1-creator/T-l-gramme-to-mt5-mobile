@@ -23,7 +23,7 @@ func main(){
  ctx,cancel:=context.WithTimeout(context.Background(),45*time.Second);defer cancel()
  httpClient:=&http.Client{Timeout:12*time.Second,CheckRedirect:func(req *http.Request, via []*http.Request)error{return http.ErrUseLastResponse}}
  var companies []mtapi.CompanyResults
- for _,query:=range []string{"PUPrime-Live 6","PU Prime","PUPrime"}{
+ for _,query:=range []string{"MetaQuotes-Demo","MetaQuotes"}{
   found,err:=mtapi.SearchMQ(ctx,query,httpClient)
   if err!=nil{fmt.Println("Official directory lookup unavailable for",query);continue}
   fmt.Printf("Official directory lookup %q returned %d companies\n",query,len(found))
@@ -33,7 +33,7 @@ func main(){
  count:=0
  for _,company:=range companies{
   for _,s:=range company.Results{
-   if !strings.EqualFold(s.Name,"PUPrime-Live 6"){continue}
+   if !strings.EqualFold(s.Name,"MetaQuotes-Demo"){continue}
    fmt.Printf("Exact server match: %s; directory demo flag: %t\n",s.Name,s.IsDemo)
    fmt.Printf("Listed server: %s (%s)\n",s.Name,company.Company)
    for _,address:=range s.Access{
@@ -61,16 +61,14 @@ func main(){
      case errors.As(e,&authority):fmt.Printf("  %s: certificate authority not trusted\n",endpoint)
      case errors.As(e,&invalid):fmt.Printf("  %s: certificate invalid: %v\n",endpoint,invalid.Reason)
      default:fmt.Printf("  %s: TLS error: %v\n",endpoint,e)
-     }}else{fmt.Printf("  %s: TLS verified; protocol and account type not yet verified\n",endpoint);c.Close()}
+     }}else{fmt.Printf("  %s: TLS verified; protocol and account type not yet verified\n",endpoint);c.Close();probeWebsocket(endpoint,host)}
     stop()
    }
   }
  }
  // The observed name is not yet a broker-attested identity. Probe only,
  // with normal CA and hostname verification, never sending credentials.
- for _,endpoint:=range []string{"www7.pumt5web.com:443","www7.pumt5web.com:700","acd69554582594acd.awsglobalaccelerator.com:700"}{
-  probeWebsocket(endpoint,"www7.pumt5web.com")
- }
+
  if count==0{fmt.Println("No matching access point found; request broker-confirmed endpoint.")}
 }
 
