@@ -35,12 +35,18 @@ func config(login, investorPassword, server, endpoint, mode string)(mtapi.Config
 // Snapshot makes a bounded connection, fetches the account and positions,
 // and closes the session. Use an investor password. The profile label is
 // user-selected, NOT evidence that the broker account is a demo account.
+// Match account identity returned by the authenticated server before using quotes.
+func verifyAccount(a mtapi.Account,cfg mtapi.Config)bool{
+ return a.Login>0&&uint64(a.Login)==cfg.Login&&a.Server!=""&&strings.EqualFold(strings.TrimSpace(a.Server),cfg.Server)
+}
+
 func Snapshot(login, investorPassword, server, endpoint, mode string)(string,error){
  cfg,err:=config(login,investorPassword,server,endpoint,mode);if err!=nil{return "",err}
  ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second);defer cancel()
  c,err:=mtapi.Dial(ctx,cfg);if err!=nil{return "",errors.New("MT5 connection refused, unavailable, or certificate not verified")}
  defer c.Close()
  a,err:=c.Account(ctx);if err!=nil{return "",errors.New("account read failed")}
+ if !verifyAccount(a,cfg){return "",errors.New("account identity mismatch or unavailable")}
  pos,err:=c.Positions(ctx);if err!=nil{return "",errors.New("positions read failed")}
  orders,err:=c.Orders(ctx);if err!=nil{return "",errors.New("orders read failed")}
  out,err:=json.Marshal(struct{
@@ -65,6 +71,7 @@ func Snapshot(login, investorPassword, server, endpoint, mode string)(string,err
   ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second);defer cancel()
   c,err:=mtapi.Dial(ctx,cfg);if err!=nil{return "",errors.New("verified MT5 connection unavailable")}
   defer c.Close()
+  a,err:=c.Account(ctx);if err!=nil||!verifyAccount(a,cfg){return "",errors.New("account identity mismatch or unavailable")}
   q,err:=c.SubscribeQuote(ctx,symbol);if err!=nil||q.Symbol!=symbol||q.Bid<=0||q.Ask<q.Bid||q.Time.IsZero(){return "",errors.New("valid quote unavailable")}
   age:=time.Since(q.Time);if age<0||age>5*time.Second{return "",errors.New("stale quote")}
   out,err:=json.Marshal(struct{
