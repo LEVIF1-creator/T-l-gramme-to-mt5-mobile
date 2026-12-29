@@ -29,19 +29,7 @@ jobs:
           python3 native/mt5bridge/patch_mtapi.py "$RUNNER_TEMP/mtapi"
           cd "$RUNNER_TEMP/mtapi"
           gofmt -w trade.go types.go riko_transport_test.go
-          go test -v -run '^TestRikoMatchingFinalEvent
-        working-directory: native/mt5bridge
-        run: |
-          set -euo pipefail
-          go mod edit -replace=github.com/voorz/mtapi="$RUNNER_TEMP/mtapi"
-          go test -v ./...
-          go vet ./...
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - run: bash tests/run.sh
- .
+          go test -v -run '^TestRikoMatchingFinalEvent$' .
       - name: Native transport tests (fake broker only)
         working-directory: native/mt5bridge
         run: |
