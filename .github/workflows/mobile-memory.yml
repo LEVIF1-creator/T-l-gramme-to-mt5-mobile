@@ -22,3 +22,5 @@ jobs:
       - run: python3 mobile-ai/guardian.py selftest
 
       - run: python3 mobile-ai/adaptive.py selftest
+
+      - run: python3 mobile-ai/watchdog.py selftest

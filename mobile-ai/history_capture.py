@@ -11,6 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 import memory
+import watchdog
 os.umask(0o077)
 
 def archive(db, payload):
@@ -93,19 +94,23 @@ def main():
     credentials="\n".join((login,password,server,host))+"\n"
     del password,login,server,host
     memory.ROOT.mkdir(parents=True,exist_ok=True)
+    watchdog.heartbeat(memory.ROOT,"STARTING")
     try:
         while True:
             try:
                 payload=capture(a.binary,credentials)
                 with sqlite3.connect(memory.ROOT/"broker_raw.sqlite3") as db:
                     print("RIKO_CAPTURE="+json.dumps(archive(db,payload)),flush=True)
+                watchdog.heartbeat(memory.ROOT,"OK")
             except Exception as e:
+                watchdog.heartbeat(memory.ROOT,"FAIL")
                 print("RIKO_CAPTURE=FAIL "+type(e).__name__,flush=True)
                 if a.command=="once":raise SystemExit(1)
             if a.command=="once":return
             print("Observation uniquement. Nouvelle lecture dans 2 heures. CTRL+C pour arrêter.",flush=True)
             time.sleep(7200)
     except KeyboardInterrupt:
+        watchdog.heartbeat(memory.ROOT,"STOPPED")
         print("\nRIKO_CAPTURE=STOPPED")
     finally:
         del credentials
