@@ -104,7 +104,7 @@ public final class Mt5Activity extends Activity {
      report+="\nComparaison aux données du connecteur : "+(same?"concordantes":"DIFFÉRENTES");
     }else report+="\nDécodage automatique des volumes : non validé.";
    }
-   report+="\n\nOrdres en attente : "+q.optInt("pending_orders")+"\nIdentification des ordres en attente : "+q.optBoolean("pending_ownership_available")+"\nExécution : "+q.optString("live_capability")+"\nAucun ordre transmis. Ce diagnostic ne confirme pas les droits de trading.";
+   report+="\n\nOrdres en attente : "+q.optInt("pending_orders")+"\nLecture stricte des ordres : "+q.optBoolean("pending_snapshot_valid")+"\nOrdres avec référence : "+q.optInt("pending_reference_count")+"\n"+q.optString("pending_reason")+"\nIdentification des ordres en attente : "+q.optBoolean("pending_ownership_available")+"\nExécution : "+q.optString("live_capability")+"\nAucun ordre transmis. Ce diagnostic ne confirme pas les droits de trading.";
    finishQualification(attempt,"Qualification terminée",report);
   }catch(Exception|LinkageError e){finishQualification(attempt,"Qualification indisponible","Connexion ou données indisponibles. Aucun ordre transmis.");}});
  }
