@@ -5,6 +5,8 @@ import (
  "encoding/json"
  "errors"
  "sync"
+ "strconv"
+ "github.com/voorz/mtapi"
  "time"
 )
 
@@ -70,6 +72,7 @@ type executionReceipt struct{
 // Qualification cannot be achieved by toggling a preference or guessing a
 // broker's account type. A future release must bind a qualified live session.
 func ExecutionCapability()string{
+ if liveExecutionQualified{return "QUALIFIED"}
  return "LOCKED_PENDING_BROKER_AND_DEVICE_QUALIFICATION"
 }
 
@@ -82,4 +85,78 @@ func(s *executionSession) submitJSON(raw string)(string,error){
  if err!=nil&&o.state==""{o.state="NOT_SENT"}
  b,e:=json.Marshal(executionReceipt{State:o.state,Ticket:o.ticket,Retcode:o.retcode})
  return string(b),e
+}
+
+// A production transport candidate, kept inaccessible until independent
+// qualification. Never change this gate based on a user-selected mode label.
+const liveExecutionQualified = false
+
+var activeExecution struct{
+ mu sync.Mutex
+ epoch uint64
+ session *executionSession
+ close func()
+}
+
+// StartExecution accepts an explicitly bound account and policy. The public
+// build is locked; the code below is a candidate, not an attested broker API.
+func StartExecution(login,password,server,endpoint,group,policy string)(string,error){
+ if !liveExecutionQualified{return "",errors.New("live execution not qualified")}
+ var p struct{
+  MaxLots float64 `json:"max_lots"`
+  MaxSpread float64 `json:"max_spread"`
+  MaxDeviation float64 `json:"max_deviation"`
+  DeviationPoints uint32 `json:"deviation_points"`
+  Execution string `json:"execution"`
+ }
+ if len(policy)>2048||json.Unmarshal([]byte(policy),&p)!=nil||group==""||!positive(p.MaxLots)||!positive(p.MaxSpread)||!positive(p.MaxDeviation)||p.DeviationPoints==0{return "",errors.New("explicit account and limits required")}
+ cfg,err:=config(login,password,server,endpoint,"REAL_READ_ONLY")
+ if err!=nil{return "",err}
+ switch p.Execution{case "MARKET":cfg.Execution=mtapi.ExecutionMarket;case "INSTANT":cfg.Execution=mtapi.ExecutionInstant;default:return "",errors.New("explicit execution mode required")}
+ // Reserve an epoch before dialing; a STOP during authentication must
+ // invalidate the candidate rather than allow it to start afterwards.
+ activeExecution.mu.Lock()
+ if activeExecution.session!=nil{activeExecution.mu.Unlock();return "",errors.New("session already armed")}
+ activeExecution.epoch++
+ epoch:=activeExecution.epoch
+ activeExecution.mu.Unlock()
+ ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second);defer cancel()
+ c,err:=mtapi.Dial(ctx,cfg)
+ if err!=nil{return "",errors.New("broker authentication failed")}
+ a,err:=c.Account(ctx)
+ b:=demoBinding{login:int64(cfg.Login),server:cfg.Server,group:group,maxLots:p.MaxLots,maxSpread:p.MaxSpread,maxDeviation:p.MaxDeviation,deviationPoints:p.DeviationPoints,verified:true}
+ if err!=nil||!verifyAccount(a,cfg)||!accountMatches(a,b){c.Close();return "",errors.New("account or group mismatch")}
+ session:=newExecutionSession(c,b)
+ activeExecution.mu.Lock()
+ if activeExecution.epoch!=epoch||activeExecution.session!=nil{
+  activeExecution.mu.Unlock();session.stop();c.Close();return "",errors.New("activation canceled")
+ }
+ activeExecution.session=session
+ activeExecution.close=func(){c.Close()}
+ activeExecution.mu.Unlock()
+ return strconv.FormatUint(epoch,10),nil
+}
+
+// SubmitExecution uses only a currently armed session token. Credentials
+// never travel in an individual order request. No fallback or automatic retry.
+func SubmitExecution(token,raw string)(string,error){
+ if !liveExecutionQualified{return "",errors.New("live execution not qualified")}
+ activeExecution.mu.Lock()
+ s:=activeExecution.session
+ valid:=s!=nil&&token==strconv.FormatUint(activeExecution.epoch,10)
+ activeExecution.mu.Unlock()
+ if !valid{return "",errors.New("execution session inactive")}
+ return s.submitJSON(raw)
+}
+
+// StopExecution invalidates admission immediately. Closing the socket may
+// take longer; an order already transmitted can still have executed.
+func StopExecution(){
+ activeExecution.mu.Lock()
+ activeExecution.epoch++
+ s,closeFn:=activeExecution.session,activeExecution.close
+ activeExecution.session=nil;activeExecution.close=nil
+ if s!=nil{s.stop()}
+ activeExecution.mu.Unlock()
+ if closeFn!=nil{go closeFn()}
 }
