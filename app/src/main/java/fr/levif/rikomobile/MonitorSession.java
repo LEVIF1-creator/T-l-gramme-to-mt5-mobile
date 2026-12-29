@@ -21,7 +21,7 @@ final class MonitorSession {
  boolean armed=false;
  long armedAt=0;
  private MonitorSession(Context context){
-  app=context;Store.prefs(app).edit().putBoolean("active",false).commit();
+  app=context;try(ExecutionJournal j=new ExecutionJournal(app)){j.recoverInterrupted();}catch(RuntimeException e){status="Journal d’exécution indisponible";}Store.prefs(app).edit().putBoolean("active",false).commit();
   gateway=new TdGateway(app,new TdGateway.Events(){
    public void status(String s){main.post(()->status=s);}
    public void auth(String s){main.post(()->{auth=s;if(!"authorizationStateReady".equals(s))disarm();});}
@@ -45,7 +45,7 @@ final class MonitorSession {
   }catch(Exception e){disarm();status="Activation refusée : configuration ou connexion incomplète";}
  }
  boolean active(){return armed&&MonitorService.running&&gateway.ready()&&Store.active(app);}
- void disarm(){ShadowSession.get(app).stop();armed=false;armedAt=0;gateway.allow(Set.of());Store.prefs(app).edit().putBoolean("active",false).commit();}
+ void disarm(){armed=false;armedAt=0;gateway.allow(Set.of());ShadowSession.get(app).stop();Store.prefs(app).edit().putBoolean("active",false).commit();}
  void close(){disarm();gateway.close();status="Fermeture de la session";}
  void logout(){disarm();gateway.logout();}
  void receive(long chat,long message,long stamp,long replyChat,long replyMessage,String raw){
