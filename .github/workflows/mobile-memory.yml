@@ -1,0 +1,11 @@
+name: Mobile Memory offline
+on:
+  push:
+    branches: [v3.50-mobile-memory]
+  workflow_dispatch:
+jobs:
+  memory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 mobile-ai/memory.py selftest
