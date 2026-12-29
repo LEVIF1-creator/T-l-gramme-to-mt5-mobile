@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
-javac --release 17 -d "$OUT" app/src/main/java/fr/levif/rikomobile/SignalEngine.java app/src/main/java/fr/levif/rikomobile/OrderDraft.java tests/EngineTest.java tests/OrderDraftTest.java app/src/main/java/fr/levif/rikomobile/ExecutionLifecycle.java tests/ExecutionLifecycleTest.java app/src/main/java/fr/levif/rikomobile/SignalCommand.java tests/SignalCommandTest.java app/src/main/java/fr/levif/rikomobile/ExecutionDispatcher.java tests/ExecutionDispatcherTest.java app/src/main/java/fr/levif/rikomobile/ChannelFilter.java tests/ChannelFilterTest.java app/src/main/java/fr/levif/rikomobile/PositionAssociation.java tests/PositionAssociationTest.java tests/StopRegressionTest.java app/src/main/java/fr/levif/rikomobile/ManagementPlan.java tests/ManagementPlanTest.java app/src/main/java/fr/levif/rikomobile/ManagementDispatch.java tests/ManagementDispatchTest.java app/src/main/java/fr/levif/rikomobile/PartialPolicy.java tests/PartialPolicyTest.java
+javac --release 17 -d "$OUT" app/src/main/java/fr/levif/rikomobile/SignalEngine.java app/src/main/java/fr/levif/rikomobile/OrderDraft.java tests/EngineTest.java tests/OrderDraftTest.java app/src/main/java/fr/levif/rikomobile/ExecutionLifecycle.java tests/ExecutionLifecycleTest.java app/src/main/java/fr/levif/rikomobile/SignalCommand.java tests/SignalCommandTest.java app/src/main/java/fr/levif/rikomobile/ExecutionDispatcher.java tests/ExecutionDispatcherTest.java app/src/main/java/fr/levif/rikomobile/ChannelFilter.java tests/ChannelFilterTest.java app/src/main/java/fr/levif/rikomobile/PositionAssociation.java tests/PositionAssociationTest.java tests/StopRegressionTest.java app/src/main/java/fr/levif/rikomobile/ManagementPlan.java tests/ManagementPlanTest.java app/src/main/java/fr/levif/rikomobile/ManagementDispatch.java tests/ManagementDispatchTest.java app/src/main/java/fr/levif/rikomobile/PartialPolicy.java tests/PartialPolicyTest.java app/src/main/java/fr/levif/rikomobile/BrokerSymbols.java tests/BrokerSymbolsTest.java
 java -cp "$OUT" fr.levif.rikomobile.EngineTest
 java -cp "$OUT" fr.levif.rikomobile.OrderDraftTest
 
@@ -22,3 +22,5 @@ java -cp "$OUT" fr.levif.rikomobile.ManagementPlanTest
 java -cp "$OUT" fr.levif.rikomobile.ManagementDispatchTest
 
 java -cp "$OUT" fr.levif.rikomobile.PartialPolicyTest
+
+java -cp "$OUT" fr.levif.rikomobile.BrokerSymbolsTest
