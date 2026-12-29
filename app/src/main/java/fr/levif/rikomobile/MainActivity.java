@@ -11,10 +11,11 @@ public final class MainActivity extends Activity {
  LinearLayout root; TextView status,journal; EditText symbols,lot,limit,test;
  @Override public void onCreate(Bundle b){super.onCreate(b);
   ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(20),dp(20),dp(20),dp(32));scroll.addView(root);setContentView(scroll);
-  text("RIKO / MOBILE BRIDGE",24);text("0.24.0-alpha"+" • TELEGRAM / MT5",14);status=text("",16);
+  text("RIKO / MOBILE BRIDGE",24);text("0.25.0-alpha"+" • TELEGRAM / MT5",14);status=text("",16);
   text("Telegram : simulation automatique • MT5 : lecture seule • Aucun ordre transmis",15);
   text("Connecteurs intégrés : "+(TdGateway.packaged()?"Telegram présent":"Telegram absent")+" / "+(mt5Packaged()?"MT5 présent":"MT5 absent"),14);
-  symbols=edit("Symboles exacts MT5, séparés par des virgules",Store.prefs(this).getString("symbols",""),false);
+  symbols=edit("Symboles Telegram, séparés par des virgules",Store.prefs(this).getString("symbols",""),false);
+  text("PUPrime-Live 6 : XAUUSD (Telegram) → XAUUSD.s (MT5). Conserver XAUUSD dans les symboles Telegram.",13);
   lot=edit("Volume en lots (simulation)",Store.prefs(this).getString("lot",""),false);
   limit=edit("Limite de simulations par jour",String.valueOf(Store.prefs(this).getInt("limit",5)),false);
   button("Enregistrer",()->{if(save())toast("Configuration enregistrée");});
