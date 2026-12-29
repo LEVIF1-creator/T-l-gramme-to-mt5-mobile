@@ -1,7 +1,7 @@
 name: Unified Telegram and MT5 Android build
 on:
   push:
-    branches: [v0.26-context-recipe]
+    branches: [v0.27-symbol-reference]
   workflow_dispatch:
 permissions:
   contents: read
@@ -132,8 +132,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v0.26-alpha.apk
-          APK=dist/RIKO-Mobile-Bridge-v0.26-alpha.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v0.27-alpha.apk
+          APK=dist/RIKO-Mobile-Bridge-v0.27-alpha.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > dist/signature.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > dist/package.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" > dist/permissions.txt
@@ -173,7 +173,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p signed-dist
-          bash scripts/sign-release.sh app/build/outputs/apk/release/app-release-unsigned.apk signed-dist/RIKO-Mobile-Bridge-v0.26-qualification.apk
+          bash scripts/sign-release.sh app/build/outputs/apk/release/app-release-unsigned.apk signed-dist/RIKO-Mobile-Bridge-v0.27-qualification.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs signed-dist/*.apk > signed-dist/signature.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging signed-dist/*.apk > signed-dist/package.txt
           if grep -F application-debuggable signed-dist/package.txt; then exit 1; fi
@@ -182,13 +182,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: vars.RIKO_CERT_SHA256 != ''
         with:
-          name: RIKO-Mobile-Bridge-v0.26-permanent-qualification
+          name: RIKO-Mobile-Bridge-v0.27-permanent-qualification
           path: signed-dist/
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: RIKO-Mobile-Bridge-v0.26-debug-test-only
+          name: RIKO-Mobile-Bridge-v0.27-debug-test-only
           path: dist/
           if-no-files-found: error
           retention-days: 7
