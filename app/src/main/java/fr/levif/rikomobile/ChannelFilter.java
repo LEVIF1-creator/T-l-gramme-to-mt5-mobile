@@ -31,6 +31,7 @@ final class ChannelFilter {
    String candidate=m.matches()?m.group(1)+"\n"+m.group(2)+"\n"+m.group(3):raw;
    var parsed=SignalCommand.parse(chat,message,0,0,candidate,symbols);
    if(parsed.ok()&&parsed.command().kind()==SignalCommand.Kind.OPEN)return new Decision(Kind.OPEN,parsed.command(),message,"Signal complet");
+   if(Set.of("CLOSE","CLOSE POSITION","FERMER","FERMER POSITION","CLOTURER","CANCEL","CANCEL ORDER","ANNULER","ANNULER ORDRE").contains(commandText))return out(Kind.REVIEW,0,"Gestion demandée ; position ou ordre non identifié");
   }else if(target>0){
    var parsed=SignalCommand.parse(chat,message,replyChat,replyMessage,raw,symbols);
    if(parsed.ok()&&parsed.command().kind()!=SignalCommand.Kind.OPEN)return new Decision(Kind.MANAGEMENT,parsed.command(),target,"Gestion explicitement liée");
