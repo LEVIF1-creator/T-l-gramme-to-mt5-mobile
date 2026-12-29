@@ -28,6 +28,8 @@ final class TdGateway {
  private Thread worker;
  private Method send,receive;
  private final Map<Long,String> chats=new TreeMap<>();
+ private volatile Set<Long> allowed=Set.of();
+ void allow(Set<Long> ids){allowed=Set.copyOf(ids);}
  private int apiId;
  private String apiHash;
  TdGateway(Context app,Events events){this.app=app.getApplicationContext();this.events=events;}
@@ -49,7 +51,7 @@ final class TdGateway {
    send=cls.getMethod("send",int.class,String.class);receive=cls.getMethod("receive",double.class);
    cls.getMethod("execute",String.class).invoke(null,obj("setLogVerbosityLevel","new_verbosity_level",0).toString());
    client=(Integer)cls.getMethod("createClientId").invoke(null);
-   request(obj("getOption","name","version"));
+   request(obj("getOption","name","version")); if(closing)request(obj("close"));
    while(running){String line=(String)receive.invoke(null,1.0);if(line==null)continue;JSONObject o=new JSONObject(line);if(o.optInt("@client_id")!=client)continue;dispatch(o);}
   }catch(Exception|LinkageError e){events.status("TDLib indisponible ou session interrompue (aucune donnée d’accès journalisée)");}
   finally{ready=false;running=false;closing=false;client=0;apiHash=null;state="";events.auth("");}
@@ -64,16 +66,17 @@ final class TdGateway {
     if(!db.isDirectory()&&!db.mkdirs())throw new IllegalStateException("database directory");
     request(obj("setTdlibParameters","use_test_dc",false,"database_directory",db.getAbsolutePath(),"files_directory",new File(db,"files").getAbsolutePath(),"database_encryption_key",dbKey(),"use_file_database",false,"use_chat_info_database",false,"use_message_database",false,"use_secret_chats",false,"api_id",apiId,"api_hash",apiHash,"system_language_code","fr","device_model",Build.MODEL,"system_version",Build.VERSION.RELEASE,"application_version","0.5.0","@extra","parameters"));
     apiHash=null;
-   }else if(state.equals("authorizationStateReady")){ready=true;events.status("Telegram connecté • simulation seulement");listChats();}
+   }else if(state.equals("authorizationStateReady")){ready=!closing;events.status("Telegram connecté • simulation seulement");listChats();}
    else if(state.equals("authorizationStateClosed")){ready=false;running=false;events.status("Session fermée");}
    else{ready=false;events.status("Telegram : "+state);}
    return;
   }
+  if(t.equals("error")&&"loadChats".equals(o.optString("@extra"))&&o.optInt("code")==404){request(obj("getChats","chat_list",obj("chatListMain"),"limit",50,"@extra","chats"));return;}
   if(t.equals("error")){events.status("Telegram a refusé la requête (code "+o.optInt("code")+")");return;}
   if(t.equals("ok")&&"loadChats".equals(o.optString("@extra")))request(obj("getChats","chat_list",obj("chatListMain"),"limit",50,"@extra","chats"));
   if(t.equals("chats")&&"chats".equals(o.optString("@extra"))){JSONArray ids=o.optJSONArray("chat_ids");if(ids!=null)for(int i=0;i<ids.length();i++)request(obj("getChat","chat_id",ids.optLong(i),"@extra","listChat"));}
   if(t.equals("chat")&&"listChat".equals(o.optString("@extra"))){long id=o.optLong("id");if(id==0)return;JSONObject type=o.optJSONObject("type");if(type==null||!Set.of("chatTypeSupergroup","chatTypeBasicGroup").contains(type.optString("@type")))return;chats.put(id,o.optString("title"));StringBuilder b=new StringBuilder();for(var e:chats.entrySet())b.append(e.getKey()).append(" | ").append(e.getValue()).append("\n");events.chats(b.toString());}
-  if(t.equals("updateNewMessage")&&ready&&!closing){JSONObject m=o.optJSONObject("message");if(m==null||m.optBoolean("is_outgoing")||m.optBoolean("is_scheduled"))return;long chat=m.optLong("chat_id"),msg=m.optLong("id"),date=m.optLong("date")*1000L;JSONObject c=m.optJSONObject("content");if(c==null||!"messageText".equals(c.optString("@type")))return;JSONObject txt=c.optJSONObject("text");if(txt!=null&&chat!=0&&msg>0&&date>0)events.signal(chat,msg,date,txt.optString("text",""));}
+  if(t.equals("updateNewMessage")&&ready&&!closing){JSONObject m=o.optJSONObject("message");if(m==null||m.optBoolean("is_outgoing")||m.optBoolean("is_scheduled"))return;long chat=m.optLong("chat_id"),msg=m.optLong("id"),date=m.optLong("date")*1000L;if(!allowed.contains(chat))return;JSONObject c=m.optJSONObject("content");if(c==null||!"messageText".equals(c.optString("@type")))return;JSONObject txt=c.optJSONObject("text");if(txt!=null&&chat!=0&&msg>0&&date>0)events.signal(chat,msg,date,txt.optString("text",""));}
  }
  void listChats(){if(ready)request(obj("loadChats","chat_list",obj("chatListMain"),"limit",50,"@extra","loadChats"));}
  void phone(String value){if(state.equals("authorizationStateWaitPhoneNumber")&&value.matches("\\+[0-9]{7,15}"))request(obj("setAuthenticationPhoneNumber","phone_number",value));else events.status("Numéro international attendu, ou état incorrect");}
