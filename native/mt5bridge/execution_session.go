@@ -20,6 +20,7 @@ type executionSession struct {
  client tradeClient
  binding demoBinding
  freshRead freshPositionReader
+ freshManage freshManagementClient
  seen map[string]bool
  busy,stopped bool
 }
@@ -82,6 +83,7 @@ func ExecutionCapability()string{
 func(s *executionSession) submitJSON(raw string)(string,error){
  var w wireIntent
  if len(raw)>4096||json.Unmarshal([]byte(raw),&w)!=nil{return "",errors.New("invalid execution request")}
+ if w.Action!="OPEN"{return "",errors.New("management requires the owned-position interface")}
  o,err:=s.submit(w.intent())
  if err!=nil&&o.state==""{o.state="NOT_SENT"}
  b,e:=json.Marshal(executionReceipt{State:o.state,Ticket:o.ticket,Retcode:o.retcode})
@@ -129,6 +131,11 @@ func StartExecution(login,password,server,endpoint,group,policy string)(string,e
  if err!=nil||!verifyAccount(a,cfg)||!accountMatches(a,b){c.Close();return "",errors.New("account or group mismatch")}
  session:=newExecutionSession(c,b)
  session.freshRead=func(ctx context.Context)(positionReader,func(),error){
+  reader,err:=mtapi.Dial(ctx,cfg)
+  if err!=nil{return nil,nil,err}
+  return reader,func(){reader.Close()},nil
+ }
+ session.freshManage=func(ctx context.Context)(managementClient,func(),error){
   reader,err:=mtapi.Dial(ctx,cfg)
   if err!=nil{return nil,nil,err}
   return reader,func(){reader.Close()},nil
