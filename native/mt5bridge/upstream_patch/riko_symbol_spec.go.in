@@ -1,0 +1,60 @@
+// RIKO read-only symbol specification extension.
+// Layout reference: mt5direct, Copyright (c) 2026 rhamaxv, MIT.
+// See bundled MT5DIRECT-LICENSE.txt. Layout source blob
+// e1e97d4dbac90bdc7bfbdcad9f2128546d3b433d (protocol/layouts.py).
+// Cross-check: voorz/mtapi positions_live.go, pinned revision
+// 5fa9cb411aadaeac2e5d049c11291dd76518e762.
+package mtapi
+
+import (
+ "context"
+ "encoding/binary"
+ "fmt"
+ "math"
+
+ "github.com/voorz/mtapi/internal/wire"
+)
+
+const rikoResolveSize = 3068
+
+// Only a single, identified symbol with the documented full record layout
+// is accepted. No scanning for expected numbers or fallback offsets.
+func rikoDecodeSymbolSpec(body []byte, base Symbol) (Symbol, uint32, error) {
+ fail := func(reason string) (Symbol,uint32,error) {
+  return Symbol{},0,fmt.Errorf("symbol specification: %s",reason)
+ }
+ if len(body)!=4+rikoResolveSize {return fail(fmt.Sprintf("unsupported response length %d",len(body)))}
+ if binary.LittleEndian.Uint32(body[:4])!=1 {return fail("unexpected record count")}
+ rec:=body[4:]
+ if base.Name==""||wire.DecodeUTF16LE(rec[:64])!=base.Name{return fail("symbol identity not confirmed")}
+ if base.Digits<0||base.Digits>10{return fail("invalid symbol precision")}
+ u64:=func(offset int)uint64{return binary.LittleEndian.Uint64(rec[offset:offset+8])}
+ f64:=func(offset int)float64{return math.Float64frombits(u64(offset))}
+ min,max,step:=u64(1872),u64(1880),u64(1888)
+ // Guard overflow before assigning to the pinned Go model. Do not infer
+ // any limit from values supplied by the owner.
+ if min==0||step==0||max<min||max>math.MaxInt64||min%step!=0||max%step!=0{return fail("invalid volume bounds or increment")}
+ contract,point:=f64(1456),f64(1396)
+ if contract<=0||math.IsNaN(contract)||math.IsInf(contract,0)||point<=0||math.IsNaN(point)||math.IsInf(point,0){return fail("invalid contract or point")}
+ expectedPoint:=math.Pow10(-base.Digits)
+ if math.Abs(point-expectedPoint)>expectedPoint*1e-8{return fail("point and directory precision disagree")}
+ mode:=binary.LittleEndian.Uint32(rec[1800:1804])
+ if mode>4{return fail("unrecognized trade mode")}
+ base.ContractSize=contract;base.Point=point
+ base.MinVolume=int64(min);base.MaxVolume=int64(max);base.VolumeStep=int64(step)
+ return base,mode,nil
+}
+
+// RikoReadSymbolSpec performs a fresh read-only request for an exact symbol.
+// Does not mutate the cached Symbol or affect the locked trading adapter.
+func(c *Client) RikoReadSymbolSpec(ctx context.Context,name string)(Symbol,uint32,error){
+ base,ok:=c.Symbol(name)
+ if !ok||base.Name!=name||base.ID<=0||uint64(base.ID)>math.MaxUint32{return Symbol{},0,fmt.Errorf("symbol specification: exact directory symbol unavailable")}
+ payload:=make([]byte,8)
+ binary.LittleEndian.PutUint32(payload[:4],1)
+ binary.LittleEndian.PutUint32(payload[4:],uint32(base.ID))
+ response,err:=c.sendAndWait(ctx,wire.CmdSpecInfo,payload,wire.CmdSpecInfo)
+ if err!=nil{return Symbol{},0,fmt.Errorf("symbol specification: read unavailable")}
+ if ctx.Err()!=nil{return Symbol{},0,ctx.Err()}
+ return rikoDecodeSymbolSpec(response.Body,base)
+}
