@@ -8,7 +8,7 @@ import sqlite3
 import tempfile
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from datetime import datetime, timezone
-import memory, reconcile, patterns, guardian, adaptive, watchdog
+import memory, reconcile, patterns, guardian, adaptive, watchdog, learning
 
 def analyze(obj, root):
     if not isinstance(obj,dict) or obj.get("schema")!="RIKO_OPENING_REFERENCES_V1" or not isinstance(obj.get("rows"),list) or len(obj["rows"])>20000:
@@ -17,8 +17,16 @@ def analyze(obj, root):
         return {"status":"CAPTURE_REQUIRED","mode":"OBSERVATION_ONLY"}
     with sqlite3.connect((root/"broker_raw.sqlite3").as_uri()+"?mode=ro",uri=True) as db:
         data=reconcile.reconcile(db,obj["rows"])
-    return {"status":data["status"],"mode":"OBSERVATION_ONLY","counts":data["counts"],
-            "patterns":patterns.analyze(data),"guardian":guardian.assess(data,datetime.now(timezone.utc)),
+    summary=patterns.analyze(data)
+    ai={"status":"NO_DATA"}
+    if data["positions"]:
+        try:
+            prompt="Explique uniquement ces statistiques historiques, sans recommandation ni extrapolation : "+json.dumps(summary,ensure_ascii=False)[:1800]
+            ai={"status":"UNVERIFIED_AI_COMMENTARY","text":learning.ask(prompt)}
+        except Exception:
+            ai={"status":"AI_UNAVAILABLE"}
+    return {"status":data["status"],"mode":"OBSERVATION_ONLY","counts":data["counts"],"ai":ai,
+            "patterns":summary,"guardian":guardian.assess(data,datetime.now(timezone.utc)),
             "adaptive":adaptive.analyze(data),"collector":watchdog.collector(root,datetime.now(timezone.utc).timestamp())}
 
 def handler(key,root):

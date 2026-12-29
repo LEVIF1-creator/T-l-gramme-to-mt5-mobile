@@ -9,7 +9,7 @@ final class LocalAnalytics {
   if(body.length>10000000)throw new IOException("Too large");
   HttpURLConnection c=(HttpURLConnection)new URL("http://127.0.0.1:8088/v1/report").openConnection(Proxy.NO_PROXY);
   try{
-   c.setInstanceFollowRedirects(false);c.setConnectTimeout(3000);c.setReadTimeout(20000);
+   c.setInstanceFollowRedirects(false);c.setConnectTimeout(3000);c.setReadTimeout(45000);
    c.setRequestMethod("POST");c.setDoOutput(true);c.setFixedLengthStreamingMode(body.length);
    c.setRequestProperty("Authorization","Bearer "+key);c.setRequestProperty("Content-Type","application/json");
    try(OutputStream o=c.getOutputStream()){o.write(body);}
