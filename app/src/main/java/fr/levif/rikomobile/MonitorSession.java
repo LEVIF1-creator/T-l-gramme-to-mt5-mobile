@@ -26,7 +26,7 @@ final class MonitorSession {
    public void status(String s){main.post(()->status=s);}
    public void auth(String s){main.post(()->{auth=s;if(!"authorizationStateReady".equals(s))disarm();});}
    public void chats(String s){main.post(()->chats=s);}
-   public void signal(long chat,long message,long date,String raw){main.post(()->receive(chat,message,date,raw));}
+   public void signal(long chat,long message,long date,long replyChat,long replyMessage,String raw){main.post(()->receive(chat,message,date,replyChat,replyMessage,raw));}
   });
  }
  void start(int id,String hash){if(gateway.running()){status="Session déjà ouverte ou en fermeture";return;}disarm();chats="";status="Connexion…";gateway.start(id,hash);}
@@ -48,13 +48,13 @@ final class MonitorSession {
  void disarm(){armed=false;armedAt=0;gateway.allow(Set.of());Store.prefs(app).edit().putBoolean("active",false).commit();}
  void close(){disarm();gateway.close();status="Fermeture de la session";}
  void logout(){disarm();gateway.logout();}
- void receive(long chat,long message,long stamp,String raw){
-  if(!active()||stamp<armedAt)return;
+ void receive(long chat,long message,long stamp,long replyChat,long replyMessage,String raw){
+  if(!active()||stamp<armedAt||!SignalEngine.fresh(System.currentTimeMillis(),stamp,OrderDraft.TTL_MS))return;
   String src=Long.toString(chat);if(!Store.sourceAllowed(app,src))return;
   try{
-   var parsed=SignalEngine.parse(raw,Store.symbols(app));
+   var parsed=SignalCommand.parse(chat,message,replyChat,replyMessage,raw,Store.symbols(app));
    if(!parsed.ok()){Store.log(app,"REFUS",src,parsed.reason(),"");status="Signal non reconnu";return;}
-   boolean accepted=Store.accept(app,src,parsed.signal(),stamp);
+   var cmd=parsed.command();if(cmd.kind()!=SignalCommand.Kind.OPEN){Store.log(app,"GESTION DÉTECTÉE",src,cmd.kind()+" — message d’origine "+cmd.target()+" — exécution MT5 non raccordée","");status="Instruction de gestion détectée, aucun ordre transmis";return;}boolean accepted=Store.accept(app,src,cmd.opening(),stamp);
    status=accepted?"Signal simulé (message "+message+")":"Signal refusé ou déjà traité";
    if(!Store.active(app))disarm();
   }catch(RuntimeException e){disarm();status="Surveillance arrêtée : erreur de stockage";}
