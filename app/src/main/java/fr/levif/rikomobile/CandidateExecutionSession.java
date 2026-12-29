@@ -26,6 +26,7 @@ final class CandidateExecutionSession {
  private volatile String account;
  private volatile String sessionToken;
  private volatile String boundServer;
+ private volatile java.math.BigDecimal boundMaxDeviation;
  private volatile long generation;
  private CandidateExecutionSession(Context c){app=c;}
  private static Class<?> bridge()throws ClassNotFoundException{return Class.forName("fr.levif.mt5bridge.Mt5bridge");}
@@ -42,6 +43,8 @@ final class CandidateExecutionSession {
    try(ExecutionJournal j=new ExecutionJournal(app)){
     if(epoch!=generation)return;
     if(j.hasUnresolved(key))throw new IllegalStateException("Unresolved account journal");
+    java.math.BigDecimal maxDeviation=new java.math.BigDecimal(new JSONObject(policy).getString("max_deviation"));
+    if(maxDeviation.signum()<=0)throw new IllegalArgumentException("Invalid deviation");
     String token=(String)bridge().getMethod("startExecution",String.class,String.class,String.class,String.class,String.class,String.class).invoke(null,login,password,server,host,group,policy);
     main.post(()->{
      if(epoch!=generation)return;
@@ -52,7 +55,7 @@ final class CandidateExecutionSession {
       public ExecutionLifecycle.Entry advance(String id,String a,ExecutionLifecycle.Evidence e,String ticket){try(ExecutionJournal db=new ExecutionJournal(app)){return db.advance(id,a,e,ticket);}}
      };
      var d=new ExecutionDispatcher(journal,(reserved,draft)->send(token,reserved,draft,BrokerSymbols.resolve(server,draft.signal().symbol())));
-     account=key;sessionToken=token;boundServer=server;d.arm();armedAt=System.currentTimeMillis();dispatcher=d;starting=false;state="COPIE RÉELLE ARMÉE — TRANSPORT EXPÉRIMENTAL";
+     account=key;sessionToken=token;boundServer=server;boundMaxDeviation=maxDeviation;d.arm();armedAt=System.currentTimeMillis();dispatcher=d;starting=false;state="COPIE RÉELLE ARMÉE — TRANSPORT EXPÉRIMENTAL";
      Store.log(app,"RÉEL ARMÉ","MT5","Session authentifiée ; aucun ordre de test. Attente des nouveaux signaux.","");
     });
    }catch(Exception|LinkageError e){main.post(()->{if(epoch==generation){stop();Store.log(app,"EXÉCUTION REFUSÉE","MT5","Activation impossible ; aucun ordre.","");}});}
@@ -80,7 +83,8 @@ final class CandidateExecutionSession {
    worker.submit(()->{
     try{
      String token=sessionToken,server=boundServer;
-     if(epoch!=generation||token==null||server==null||d!=dispatcher)return;
+     java.math.BigDecimal maxDeviation=boundMaxDeviation;
+     if(epoch!=generation||token==null||server==null||maxDeviation==null||d!=dispatcher)return;
      if(!draft.usable(System.currentTimeMillis())){Store.log(app,"SIGNAL EXPIRÉ","MT5","Aucun ordre transmis.","");return;}
      String brokerSymbol=BrokerSymbols.resolve(server,draft.signal().symbol());
      try(ExecutionJournal db=new ExecutionJournal(app)){db.recordOpening(key,chat,message,draft,brokerSymbol);}
@@ -92,6 +96,12 @@ final class CandidateExecutionSession {
        var evidence=reconcile(token,source,entry);
        if(evidence==null||evidence.volume().compareTo(draft.volume())!=0||evidence.sl().compareTo(draft.signal().sl())!=0||evidence.tp().compareTo(draft.signal().tp())!=0){stop();main.post(()->Store.log(app,"RÉCONCILIATION REQUISE","MT5","Ordre accepté mais position non confirmée ; arrêt préventif.",""));return;}
        db.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_OPEN,entry.brokerTicket());
+       if(evidence.entry().subtract(draft.signal().entry()).abs().compareTo(maxDeviation)>0){
+        d.stop();
+        if(epoch==generation&&dispatcher==d)state="OUVERTURES BLOQUÉES — ÉCART DE PRIX CONFIRMÉ";
+        main.post(()->Store.log(app,"ÉCART DE PRIX CONFIRMÉ","MT5","Position existante conservée ; nouvelles ouvertures bloquées. Vérifier le terminal.",""));
+        return;
+       }
       }
       main.post(()->Store.log(app,"POSITION CONFIRMÉE","MT5","Position identifiée par ticket, symbole, sens et référence RIKO.",""));
      }
@@ -144,7 +154,7 @@ final class CandidateExecutionSession {
   });}catch(RuntimeException e){stop();Store.log(app,"ARRÊT MT5","MT5","File de gestion saturée.","");}
  }
  synchronized void stop(){
-  generation++;starting=false;armedAt=0;state="ARRÊTÉ — vérifier toute position déjà ouverte";worker.getQueue().clear();var d=dispatcher;dispatcher=null;account=null;sessionToken=null;boundServer=null;if(d!=null)d.stop();
+  generation++;starting=false;armedAt=0;state="ARRÊTÉ — vérifier toute position déjà ouverte";worker.getQueue().clear();var d=dispatcher;dispatcher=null;account=null;sessionToken=null;boundServer=null;boundMaxDeviation=null;if(d!=null)d.stop();
   try{bridge().getMethod("stopExecution").invoke(null);}catch(Exception|LinkageError ignored){}
  }
 }
