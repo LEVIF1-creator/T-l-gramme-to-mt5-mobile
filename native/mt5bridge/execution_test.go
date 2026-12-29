@@ -19,7 +19,11 @@ type fakeTrade struct {
  fail error
  calls int
  method string
+ spec mtapi.Symbol
+ tradeMode uint32
+ specErr error
 }
+func (f *fakeTrade) RikoReadSymbolSpec(_ context.Context,name string)(mtapi.Symbol,uint32,error){return f.spec,f.tradeMode,f.specErr}
 func (f *fakeTrade) Account(context.Context)(mtapi.Account,error){return f.account,nil}
 func (f *fakeTrade) SubscribeQuote(context.Context,string)(mtapi.Quote,error){return f.quote,nil}
 func (f *fakeTrade) Positions(context.Context)([]mtapi.Position,error){return f.positions,nil}
@@ -38,7 +42,7 @@ func (f *fakeTrade) CancelOrder(context.Context,int64,*mtapi.OrderRef)(mtapi.Tra
 
 func fixture()(*fakeTrade,demoBinding,tradeIntent){
  a:=mtapi.Account{Login:123,Server:"example-demo",Group:"confirmed-demo"}
- return &fakeTrade{account:a,quote:mtapi.Quote{Symbol:"EURUSD",Bid:1.1000,Ask:1.1001,Time:time.Now()},positions:[]mtapi.Position{{Ticket:23,Symbol:"EURUSD",Type:mtapi.TypeBuy,Volume:0.03,Price:1.099,SL:1.095,TP:1.11}},orders:[]mtapi.Order{{Ticket:24,Symbol:"EURUSD"}},result:mtapi.TradeResult{Retcode:10009,Order:23}},demoBinding{login:123,server:a.Server,group:a.Group,maxLots:0.02,maxSpread:0.001,maxDeviation:0.001,deviationPoints:10,verified:true},tradeIntent{action:"OPEN",side:"BUY",kind:"MARKET",symbol:"EURUSD",sourceID:strings.Repeat("a",64),volume:0.01,entry:1.1001,sl:1.095,tp:1.11,timestamp:time.Now()}
+ return &fakeTrade{spec:mtapi.Symbol{Name:"EURUSD",MinVolume:1000000,MaxVolume:100000000,VolumeStep:1000000},tradeMode:4,account:a,quote:mtapi.Quote{Symbol:"EURUSD",Bid:1.1000,Ask:1.1001,Time:time.Now()},positions:[]mtapi.Position{{Ticket:23,Symbol:"EURUSD",Type:mtapi.TypeBuy,Volume:0.03,Price:1.099,SL:1.095,TP:1.11}},orders:[]mtapi.Order{{Ticket:24,Symbol:"EURUSD"}},result:mtapi.TradeResult{Retcode:10009,Order:23}},demoBinding{login:123,server:a.Server,group:a.Group,maxLots:0.02,maxSpread:0.001,maxDeviation:0.001,deviationPoints:10,verified:true},tradeIntent{action:"OPEN",side:"BUY",kind:"MARKET",symbol:"EURUSD",sourceID:strings.Repeat("a",64),volume:0.01,entry:1.1001,sl:1.095,tp:1.11,timestamp:time.Now()}
 }
 func TestBrokerDispatch(t *testing.T){
  for _,x:=range []struct{kind,side,method string;entry,sl,tp float64}{
@@ -59,6 +63,11 @@ func TestBrokerFailsClosed(t *testing.T){
  "wrong server":func(f *fakeTrade,b *demoBinding,i *tradeIntent){f.account.Server="other"},
  "stale command":func(f *fakeTrade,b *demoBinding,i *tradeIntent){i.timestamp=time.Now().Add(-time.Hour)},
  "stale quote":func(f *fakeTrade,b *demoBinding,i *tradeIntent){f.quote.Time=time.Now().Add(-time.Minute)},
+ "missing rules":func(f *fakeTrade,b *demoBinding,i *tradeIntent){f.specErr=errors.New("read unavailable")},
+ "wrong spec symbol":func(f *fakeTrade,b *demoBinding,i *tradeIntent){f.spec.Name="GBPUSD"},
+ "invalid increment":func(f *fakeTrade,b *demoBinding,i *tradeIntent){i.volume=.015},
+ "close only":func(f *fakeTrade,b *demoBinding,i *tradeIntent){f.tradeMode=3},
+ "short only buy":func(f *fakeTrade,b *demoBinding,i *tradeIntent){f.tradeMode=2},
  "excess volume":func(f *fakeTrade,b *demoBinding,i *tradeIntent){i.volume=1},
  "no SL":func(f *fakeTrade,b *demoBinding,i *tradeIntent){i.sl=0},
  "wide spread":func(f *fakeTrade,b *demoBinding,i *tradeIntent){f.quote.Ask=1.2},
