@@ -1,7 +1,7 @@
 name: PU Prime public endpoint diagnostics
 on:
   push:
-    branches: [v0.13-mobile-recipe]
+    branches: [v0.14-tls-diagnosis]
     paths: ['native/mt5bridge/cmd/brokercheck/**','.github/workflows/brokercheck.yml']
   workflow_dispatch:
 permissions:
