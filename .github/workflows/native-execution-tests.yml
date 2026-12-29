@@ -1,7 +1,7 @@
 name: Native broker execution transport tests
 on:
   push:
-    branches: [v0.21-broker-reconciliation]
+    branches: [v0.22-management-dispatch]
   workflow_dispatch:
 permissions:
   contents: read
