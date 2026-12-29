@@ -11,8 +11,9 @@ public final class MainActivity extends Activity {
  LinearLayout root; TextView status,journal; EditText symbols,lot,limit,test;
  @Override public void onCreate(Bundle b){super.onCreate(b);
   ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(20),dp(20),dp(20),dp(32));scroll.addView(root);setContentView(scroll);
-  text("RIKO / MOBILE BRIDGE",24);text("0.6.0-alpha • SIMULATION / LECTURE SEULE",14);status=text("",16);
-  text("Aucun accès aux notifications, contacts ou SMS. Partager un signal ou connecter volontairement Telegram via TDLib.",15);
+  text("RIKO / MOBILE BRIDGE",24);text("0.7.0-alpha • TELEGRAM / MT5",14);status=text("",16);
+  text("Telegram : simulation automatique • MT5 : lecture seule • Aucun ordre transmis",15);
+  text("Connecteurs intégrés : "+(TdGateway.packaged()?"Telegram présent":"Telegram absent")+" / "+(mt5Packaged()?"MT5 présent":"MT5 absent"),14);
   symbols=edit("Symboles exacts MT5, séparés par des virgules",Store.prefs(this).getString("symbols",""),false);
   lot=edit("Volume en lots (simulation)",Store.prefs(this).getString("lot",""),false);
   limit=edit("Limite de simulations par jour",String.valueOf(Store.prefs(this).getInt("limit",5)),false);
@@ -29,6 +30,7 @@ public final class MainActivity extends Activity {
   handleShare(getIntent());refresh();
  }
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handleShare(i);}
+ boolean mt5Packaged(){try{Class.forName("fr.levif.mt5bridge.Mt5bridge",false,getClassLoader());return true;}catch(ClassNotFoundException|LinkageError e){return false;}}
  void handleShare(Intent i){if(i!=null&&Intent.ACTION_SEND.equals(i.getAction())&&"text/plain".equals(i.getType())){CharSequence s=i.getCharSequenceExtra(Intent.EXTRA_TEXT);if(s!=null&&s.length()<=3000){test.setText(s);toast("Texte importé — origine non vérifiée");}else toast("Texte absent ou trop long");}}
  @Override protected void onResume(){super.onResume();if(status!=null)refresh();}
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
