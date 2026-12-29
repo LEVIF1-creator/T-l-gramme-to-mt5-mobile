@@ -18,6 +18,7 @@ final class MonitorSession {
  final Handler main=new Handler(Looper.getMainLooper());
  final TdGateway gateway;
  String status="Déconnecté",auth="",chats="";
+ final ManagementContext context=new ManagementContext();
  boolean armed=false;
  long armedAt=0;
  private MonitorSession(Context context){
@@ -41,11 +42,11 @@ final class MonitorSession {
    if(ids.isEmpty()||ids.size()>50)throw new IllegalArgumentException("1 à 50 conversations");
    StringJoiner joined=new StringJoiner("\n");for(long id:ids)joined.add(Long.toString(id));
    if(!Store.prefs(app).edit().putString("sources",joined.toString()).putBoolean("active",true).commit())throw new IllegalStateException("Stockage indisponible");
-   armedAt=System.currentTimeMillis();gateway.allow(ids);armed=true;status="Surveillance active • simulation";
+   context.clear();armedAt=System.currentTimeMillis();gateway.allow(ids);armed=true;status="Surveillance active • simulation";
   }catch(Exception e){disarm();status="Activation refusée : configuration ou connexion incomplète";}
  }
  boolean active(){return armed&&MonitorService.running&&gateway.ready()&&Store.active(app);}
- void disarm(){armed=false;armedAt=0;gateway.allow(Set.of());ShadowSession.get(app).stop();CandidateExecutionSession.get(app).stop();Store.prefs(app).edit().putBoolean("active",false).commit();}
+ void disarm(){context.clear();armed=false;armedAt=0;gateway.allow(Set.of());ShadowSession.get(app).stop();CandidateExecutionSession.get(app).stop();Store.prefs(app).edit().putBoolean("active",false).commit();}
  void close(){disarm();gateway.close();status="Fermeture de la session";}
  void logout(){disarm();gateway.logout();}
  void receive(long chat,long message,long stamp,long replyChat,long replyMessage,String raw){
@@ -53,15 +54,17 @@ final class MonitorSession {
   String src=Long.toString(chat);if(!Store.sourceAllowed(app,src))return;
   try{
    var parsed=ChannelFilter.classify(chat,message,replyChat,replyMessage,raw,Store.symbols(app));
+   long inferred=context.observe(chat,message,stamp,replyChat,replyMessage,raw,parsed);
    if(parsed.kind()==ChannelFilter.Kind.IGNORE)return;
    if(parsed.kind()!=ChannelFilter.Kind.OPEN){
     Store.log(app,"GESTION À CONTRÔLER",src,parsed.kind()+" — "+parsed.reason()+" — cible "+parsed.target()+" — aucun ordre transmis","");
-    CandidateExecutionSession.get(app).onManagement(chat,message,stamp,parsed);
+    if(inferred>0){Store.log(app,"CIBLE CONTEXTUELLE (SIMULATION)",src,"Signal d’origine "+inferred+" ; réponse précédente explicite. Aucun ordre transmis.","");}
+    else CandidateExecutionSession.get(app).onManagement(chat,message,stamp,parsed);
     status="Instruction de gestion détectée, aucun ordre transmis";return;
    }
    var cmd=parsed.command();boolean accepted=Store.accept(app,src,cmd.opening(),stamp);
    status=accepted?"Signal simulé (message "+message+")":"Signal refusé ou déjà traité";
-   if(accepted){var draft=Store.latestTelegramDraft(app);ShadowSession.get(app).check(chat,message,draft);CandidateExecutionSession.get(app).onOpen(chat,message,draft);}
+   if(accepted){context.accepted(chat,message,stamp);var draft=Store.latestTelegramDraft(app);ShadowSession.get(app).check(chat,message,draft);CandidateExecutionSession.get(app).onOpen(chat,message,draft);}
    if(!Store.active(app))disarm();
   }catch(RuntimeException e){disarm();status="Surveillance arrêtée : erreur de stockage";}
  }
