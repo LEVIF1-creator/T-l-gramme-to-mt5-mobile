@@ -1,7 +1,7 @@
 name: Native broker execution transport tests
 on:
   push:
-    branches: [v0.28-symbol-decoder]
+    branches: [v0.29-pending-reader]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,9 +29,11 @@ jobs:
           python3 native/mt5bridge/patch_mtapi.py "$RUNNER_TEMP/mtapi"
           cp native/mt5bridge/upstream_patch/riko_symbol_spec.go.in "$RUNNER_TEMP/mtapi/riko_symbol_spec.go"
           cp native/mt5bridge/upstream_patch/riko_symbol_spec_test.go.in "$RUNNER_TEMP/mtapi/riko_symbol_spec_test.go"
+          cp native/mt5bridge/upstream_patch/riko_pending.go.in "$RUNNER_TEMP/mtapi/riko_pending.go"
+          cp native/mt5bridge/upstream_patch/riko_pending_test.go.in "$RUNNER_TEMP/mtapi/riko_pending_test.go"
           cd "$RUNNER_TEMP/mtapi"
-          gofmt -w trade.go types.go riko_transport_test.go riko_symbol_spec.go riko_symbol_spec_test.go
-          go test -v -run '^TestRiko(MatchingFinalEvent|SymbolSpec)$' .
+          gofmt -w trade.go types.go riko_transport_test.go riko_symbol_spec.go riko_symbol_spec_test.go riko_pending.go riko_pending_test.go
+          go test -v -run '^TestRiko(MatchingFinalEvent|SymbolSpec|PendingEvidence)$' .
       - name: Native transport tests (fake broker only)
         working-directory: native/mt5bridge
         run: |
