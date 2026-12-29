@@ -21,12 +21,13 @@ final class ExecutionJournal extends SQLiteOpenHelper implements ExecutionDispat
   return getWritableDatabase().insertWithOnConflict("management_context",null,v,SQLiteDatabase.CONFLICT_IGNORE)!=-1;
  }
  record OpeningContext(String id,String account,long chat,long message,String symbol,String side,long received){}
- void recordOpening(String account,long chat,long message,OrderDraft draft){
+ void recordOpening(String account,long chat,long message,OrderDraft draft,String brokerSymbol){
+  if(brokerSymbol==null||!brokerSymbol.matches("[A-Za-z0-9._-]{3,32}"))throw new IllegalArgumentException("Invalid broker symbol");
   var e=ExecutionLifecycle.create(account,chat,message,draft);
-  ContentValues v=new ContentValues();v.put("id",e.id());v.put("account",account);v.put("chat",chat);v.put("message",message);v.put("symbol",draft.signal().symbol());v.put("side",draft.signal().side());v.put("received",draft.receivedAt());
+  ContentValues v=new ContentValues();v.put("id",e.id());v.put("account",account);v.put("chat",chat);v.put("message",message);v.put("symbol",brokerSymbol);v.put("side",draft.signal().side());v.put("received",draft.receivedAt());
   if(getWritableDatabase().insertWithOnConflict("opening_context",null,v,SQLiteDatabase.CONFLICT_IGNORE)==-1){
    OpeningContext old=opening(account,chat,message);
-   if(old==null||!old.id().equals(e.id())||!old.symbol().equals(draft.signal().symbol())||!old.side().equals(draft.signal().side()))throw new IllegalStateException("Opening context conflict");
+   if(old==null||!old.id().equals(e.id())||!old.symbol().equals(brokerSymbol)||!old.side().equals(draft.signal().side()))throw new IllegalStateException("Opening context conflict");
   }
  }
  OpeningContext opening(String account,long chat,long message){
