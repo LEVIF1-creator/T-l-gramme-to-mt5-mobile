@@ -1,0 +1,36 @@
+package mtapi
+import (
+ "encoding/binary"
+ "math"
+ "testing"
+ "github.com/voorz/mtapi/internal/wire"
+)
+func rikoPendingFixture()[]byte{
+ b:=make([]byte,8+356)
+ binary.LittleEndian.PutUint32(b[4:8],1)
+ r:=b[8:]
+ binary.LittleEndian.PutUint64(r,77)
+ copy(r[72:136],wire.EncodeUTF16LE("XAUUSD.s"))
+ binary.LittleEndian.PutUint32(r[148:],2)
+ binary.LittleEndian.PutUint64(r[164:],math.Float64bits(3500))
+ binary.LittleEndian.PutUint64(r[204:],5_000_000_000)
+ binary.LittleEndian.PutUint64(r[212:],4_000_000_000)
+ copy(r[240:304],wire.EncodeUTF16LE("RIKO-example"))
+ return b
+}
+func TestRikoPendingEvidence(t *testing.T){
+ b:=rikoPendingFixture()
+ p,e:=rikoDecodePending(b)
+ if e!=nil||len(p)!=1||p[0].Ticket!=77||p[0].Symbol!="XAUUSD.s"||p[0].VolumeRaw!=5_000_000_000||p[0].RemainingRaw!=4_000_000_000||p[0].Comment!="RIKO-example"{t.Fatalf("%+v %v",p,e)}
+ p,e=rikoDecodePending(make([]byte,8))
+ if e!=nil||len(p)!=0{t.Fatal("valid empty snapshot rejected")}
+ for _,bad:=range [][]byte{nil,b[:7],b[:len(b)-1],append(append([]byte(nil),b...),0),{255,255,255,255,0,0,0,0}}{
+  if _,e=rikoDecodePending(bad);e==nil{t.Fatal("malformed snapshot accepted")}
+ }
+ bad:=append([]byte(nil),b...)
+ binary.LittleEndian.PutUint64(bad[8+212:],6_000_000_000)
+ if _,e=rikoDecodePending(bad);e==nil{t.Fatal("invalid remaining volume accepted")}
+ dup:=append(append([]byte(nil),b...),b[8:]...)
+ binary.LittleEndian.PutUint32(dup[4:],2)
+ if _,e=rikoDecodePending(dup);e==nil{t.Fatal("duplicate ticket accepted")}
+}
