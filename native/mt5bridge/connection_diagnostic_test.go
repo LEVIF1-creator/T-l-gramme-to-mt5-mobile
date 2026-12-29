@@ -7,6 +7,7 @@ import (
  "errors"
  "fmt"
  "os"
+ "regexp"
  "strings"
  "testing"
  "time"
@@ -67,6 +68,15 @@ func TestLocalRealConnectionDiagnostic(t *testing.T){
  fmt.Println("RIKO_LOGIN=SESSION_ESTABLISHED")
  a,e:=c.Account(ctx)
  if e!=nil{t.Fatal("RIKO_RESULT=ACCOUNT_SECOND_READ_FAILED")}
+ // Server names are not secrets, but refuse unexpected record contents.
+ safeServer:=func(s string)string{
+  if strings.TrimSpace(s)==""{return "(EMPTY)"}
+  if !regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$").MatchString(strings.TrimSpace(s)){return "(UNRECOGNIZED_FORMAT)"}
+  return strings.TrimSpace(s)
+ }
+ fmt.Printf("RIKO_SERVER_EXPECTED=%q\n",safeServer(cfg.Server))
+ fmt.Printf("RIKO_SERVER_REPORTED=%q\n",safeServer(a.Server))
+ fmt.Printf("RIKO_LOGIN_MATCH=%t GROUP_PRESENT=%t\n",a.Login>0&&uint64(a.Login)==cfg.Login,a.Group!="")
  if !verifyAccount(a,cfg){t.Fatal("RIKO_RESULT=ACCOUNT_SERVER_MISMATCH")}
  if a.Group==""{t.Fatal("RIKO_RESULT=ACCOUNT_GROUP_MISSING")}
  fmt.Println("RIKO_RESULT=CONNECTION_OK_NO_ORDER")
