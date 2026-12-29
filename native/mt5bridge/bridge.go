@@ -56,3 +56,24 @@ func Snapshot(login, investorPassword, server, endpoint, mode string)(string,err
  if err!=nil{return "",errors.New("account snapshot unavailable")}
  return string(out),nil
 }
+
+ // QuoteSnapshot is read-only. It obtains a fresh quote for an exact broker
+ // symbol through the same verified TLS policy as Snapshot.
+ func QuoteSnapshot(login, investorPassword, server, endpoint, mode, symbol string)(string,error){
+  cfg,err:=config(login,investorPassword,server,endpoint,mode);if err!=nil{return "",err}
+  if !regexp.MustCompile(`^[A-Za-z0-9._-]{3,32}$`).MatchString(symbol){return "",errors.New("invalid symbol")}
+  ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second);defer cancel()
+  c,err:=mtapi.Dial(ctx,cfg);if err!=nil{return "",errors.New("verified MT5 connection unavailable")}
+  defer c.Close()
+  q,err:=c.SubscribeQuote(ctx,symbol);if err!=nil||q.Symbol!=symbol||q.Bid<=0||q.Ask<q.Bid||q.Time.IsZero(){return "",errors.New("valid quote unavailable")}
+  age:=time.Since(q.Time);if age<0||age>5*time.Second{return "",errors.New("stale quote")}
+  out,err:=json.Marshal(struct{
+   Symbol string `json:"symbol"`
+   Bid float64 `json:"bid"`
+   Ask float64 `json:"ask"`
+   ReceivedAt int64 `json:"received_at"`
+   ReadOnly bool `json:"read_only"`
+   Profile string `json:"profile"`
+  }{q.Symbol,q.Bid,q.Ask,q.Time.UnixMilli(),true,mode})
+  if err!=nil{return "",errors.New("quote serialization failed")};return string(out),nil
+ }
