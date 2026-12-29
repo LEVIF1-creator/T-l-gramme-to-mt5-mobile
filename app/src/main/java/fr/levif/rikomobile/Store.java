@@ -20,16 +20,16 @@ final class Store {
   }catch(JSONException e){throw new IllegalStateException(e);}
  }
  static int daily(Context c,long day){return prefs(c).getLong("day",-1)==day?prefs(c).getInt("daily",0):0;}
- static synchronized boolean accept(Context c,String source,SignalEngine.Signal s,long stamp){
+ static synchronized boolean accept(Context c,String source,long message,SignalEngine.Signal s,long stamp,boolean live){
   if(!active(c)||!sourceAllowed(c,source)||!symbols(c).contains(s.symbol()))return false;
   if(!SignalEngine.fresh(System.currentTimeMillis(),stamp,300000)){log(c,"REFUS",source,"Message expiré ou horodatage invalide","");return false;}
-  long day=java.time.LocalDate.now().toEpochDay();String key=SignalEngine.hash(s.canonical());
+  long day=java.time.LocalDate.now().toEpochDay();String key=SignalEngine.hash("telegram|"+source+"|"+message);
   if(prefs(c).getStringSet("seen",Collections.emptySet()).contains(key)){log(c,"DOUBLON",source,"Signal déjà traité","");return false;}
   if(daily(c,day)>=prefs(c).getInt("limit",5)){log(c,"REFUS",source,"Limite quotidienne atteinte","");return false;}
   if(prefs(c).getStringSet("seen",Collections.emptySet()).size()>=20000){prefs(c).edit().putBoolean("active",false).commit();log(c,"ARRÊT",source,"Capacité anti-doublons atteinte ; contrôle requis","");return false;}
   java.math.BigDecimal lot;try{lot=SignalEngine.lot(prefs(c).getString("lot",""));}catch(Exception e){log(c,"REFUS",source,"Volume non configuré","");return false;}
   OrderDraft draft=new OrderDraft(s,lot,stamp);
-  append(c,"SIMULÉ",source,"Signal validé localement — aucun ordre envoyé",draft.display(),key,day,draft);return true;
+  append(c,live?"SIGNAL REÇU":"SIMULÉ",source,live?"Signal admissible localement — voir résultat MT5":"Signal validé localement — aucun ordre envoyé",draft.display(),key,day,draft);return true;
  }
  static synchronized boolean acceptManual(Context c,SignalEngine.Signal s,java.math.BigDecimal volume){
   if(!symbols(c).contains(s.symbol()))return false;

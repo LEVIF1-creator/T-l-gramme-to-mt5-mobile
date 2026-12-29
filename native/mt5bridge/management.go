@@ -86,7 +86,6 @@ func(s *executionSession) manage(original string,i tradeIntent)(tradeOutcome,err
 }
 
 func ManageExecution(token,original,raw string)(string,error){
- if !liveExecutionQualified{return "",errors.New("live execution not qualified")}
  var w wireIntent
  if len(raw)>4096||json.Unmarshal([]byte(raw),&w)!=nil{return "",errors.New("invalid management request")}
  s,e:=activeSession(token);if e!=nil{return "",e}

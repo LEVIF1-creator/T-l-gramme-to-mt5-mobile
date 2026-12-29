@@ -28,5 +28,5 @@ func TestExecutionSessionCancellation(t *testing.T){
  f,b,i:=fixture();s:=newExecutionSession(f,b);s.stop()
  if s.ctx.Err()!=context.Canceled{t.Fatal("context not canceled")}
  if _,err:=s.submit(i);err==nil||f.calls!=0{t.Fatal("sent after stop")}
- if ExecutionCapability()!="LOCKED_PENDING_BROKER_AND_DEVICE_QUALIFICATION"{t.Fatal("live mode unexpectedly enabled")}
+ if ExecutionCapability()!="EXPERIMENTAL_LIVE_OPT_IN"{t.Fatal("unexpected capability")}
 }

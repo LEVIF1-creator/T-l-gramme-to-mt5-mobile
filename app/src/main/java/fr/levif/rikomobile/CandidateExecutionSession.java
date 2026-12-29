@@ -7,10 +7,7 @@ import java.util.concurrent.*;
 import org.json.JSONObject;
 import static fr.levif.rikomobile.ExecutionDispatcher.*;
 
-/** Android-to-native submission candidate. The native capability gate
- * is locked in this build. No UI can arm it and no live order is sent.
- * Journal reservations precede native submission. STOP invalidates both.
- */
+/** Explicitly armed Android-to-native experimental copier. Journal reservations precede submission. STOP cancels new admission. */
 final class CandidateExecutionSession {
  private static CandidateExecutionSession instance;
  static synchronized CandidateExecutionSession get(Context c){
@@ -19,7 +16,12 @@ final class CandidateExecutionSession {
  }
  private final Context app;
  private final Handler main=new Handler(Looper.getMainLooper());
- private final ExecutorService worker=Executors.newSingleThreadExecutor();
+ private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(32));
+ private volatile boolean starting;
+ private volatile long armedAt;
+ private volatile String state="ARRÊTÉ";
+ boolean active(){return dispatcher!=null;}
+ String state(){return state;}
  private volatile ExecutionDispatcher dispatcher;
  private volatile String account;
  private volatile String sessionToken;
@@ -31,34 +33,37 @@ final class CandidateExecutionSession {
   try{return (String)bridge().getMethod("executionCapability").invoke(null);}
   catch(Exception|LinkageError e){return "UNAVAILABLE";}
  }
- // Deliberately not connected to an activation button in this candidate.
- void start(String login,String password,String server,String host,String group,String policy){
-  if(!"QUALIFIED".equals(capability())||!MonitorSession.get(app).active())return;
+ synchronized boolean start(String login,String password,String server,String host,String group,String policy){
+  if(starting||active()||!"EXPERIMENTAL_LIVE_OPT_IN".equals(capability())||!MonitorSession.get(app).active())return false;
+  starting=true;state="CONNEXION RÉELLE EN COURS";
   final long epoch=++generation;
-  final String key=SignalEngine.hash(server.strip().toLowerCase(java.util.Locale.ROOT)+"|"+login.strip()+"|"+group);
+  final String key=SignalEngine.hash(server.strip().toLowerCase(java.util.Locale.ROOT)+"|"+login.strip());
   worker.submit(()->{
    try(ExecutionJournal j=new ExecutionJournal(app)){
     if(epoch!=generation)return;
     if(j.hasUnresolved(key))throw new IllegalStateException("Unresolved account journal");
     String token=(String)bridge().getMethod("startExecution",String.class,String.class,String.class,String.class,String.class,String.class).invoke(null,login,password,server,host,group,policy);
     main.post(()->{
-     if(epoch!=generation||!MonitorSession.get(app).active()){stop();return;}
+     if(epoch!=generation)return;
+     if(!MonitorSession.get(app).active()){stop();return;}
      // The journal is opened per operation to avoid retaining an Activity.
      Journal journal=new Journal(){
       public boolean insertValidated(ExecutionLifecycle.Entry e){try(ExecutionJournal db=new ExecutionJournal(app)){return db.insertValidated(e);}}
       public ExecutionLifecycle.Entry advance(String id,String a,ExecutionLifecycle.Evidence e,String ticket){try(ExecutionJournal db=new ExecutionJournal(app)){return db.advance(id,a,e,ticket);}}
      };
      var d=new ExecutionDispatcher(journal,(reserved,draft)->send(token,reserved,draft,BrokerSymbols.resolve(server,draft.signal().symbol())));
-     account=key;sessionToken=token;boundServer=server;dispatcher=d;d.arm();
+     account=key;sessionToken=token;boundServer=server;d.arm();armedAt=System.currentTimeMillis();dispatcher=d;starting=false;state="COPIE RÉELLE ARMÉE — TRANSPORT EXPÉRIMENTAL";
+     Store.log(app,"RÉEL ARMÉ","MT5","Session authentifiée ; aucun ordre de test. Attente des nouveaux signaux.","");
     });
    }catch(Exception|LinkageError e){main.post(()->{if(epoch==generation){stop();Store.log(app,"EXÉCUTION REFUSÉE","MT5","Activation impossible ; aucun ordre.","");}});}
-  });
+  });return true;
  }
- private static Receipt send(String token,ExecutionLifecycle.Entry reserved,OrderDraft draft,String brokerSymbol)throws Exception{
+ private Receipt send(String token,ExecutionLifecycle.Entry reserved,OrderDraft draft,String brokerSymbol)throws Exception{
   var s=draft.signal();
   JSONObject p=new JSONObject();
   p.put("action","OPEN");p.put("side",s.side());p.put("kind",s.type());p.put("symbol",brokerSymbol);p.put("source_id",reserved.id());p.put("volume",draft.volume());p.put("entry",s.entry());p.put("sl",s.sl());p.put("tp",s.tp());p.put("timestamp",draft.receivedAt());
   JSONObject r=new JSONObject((String)bridge().getMethod("submitExecution",String.class,String.class).invoke(null,token,p.toString()));
+  Store.log(app,"RÉPONSE MT5", "MT5",r.optString("state")+" / code "+r.optInt("retcode")+" / "+r.optString("reason"),"");
   return switch(r.optString("state")){
    case "ACKNOWLEDGED" -> new Receipt(Result.ACKNOWLEDGED,r.getString("ticket"));
    case "NOT_SENT" -> new Receipt(Result.NOT_SENT,"");
@@ -68,14 +73,15 @@ final class CandidateExecutionSession {
  }
  void onOpen(long chat,long message,OrderDraft draft){
   var d=dispatcher;var key=account;
-  if(d==null||key==null||draft==null)return;
-  // Do not queue new signals behind a previous in-flight request.
+  if(d==null||key==null||draft==null||draft.receivedAt()<armedAt)return;
+  if(!draft.signal().type().equals("MARKET")){Store.log(app,"ORDRE NON PRIS EN CHARGE","MT5","LIMIT/STOP : non transmis dans cette version.","");return;}
+  final long epoch=generation;
   try{
-   if(!admission.compareAndSet(false,true)){Store.log(app,"EXÉCUTION IGNORÉE","MT5","Traitement précédent en cours","");return;}
    worker.submit(()->{
     try{
      String token=sessionToken,server=boundServer;
-     if(token==null||server==null||d!=dispatcher)return;
+     if(epoch!=generation||token==null||server==null||d!=dispatcher)return;
+     if(!draft.usable(System.currentTimeMillis())){Store.log(app,"SIGNAL EXPIRÉ","MT5","Aucun ordre transmis.","");return;}
      String brokerSymbol=BrokerSymbols.resolve(server,draft.signal().symbol());
      try(ExecutionJournal db=new ExecutionJournal(app)){db.recordOpening(key,chat,message,draft,brokerSymbol);}
      Result result=d.submit(key,chat,message,draft,System.currentTimeMillis());
@@ -84,17 +90,16 @@ final class CandidateExecutionSession {
        var source=db.opening(key,chat,message);
        var entry=db.entry(source.id(),key);
        var evidence=reconcile(token,source,entry);
-       if(evidence==null){stop();main.post(()->Store.log(app,"RÉCONCILIATION REQUISE","MT5","Ordre accepté mais position non confirmée ; arrêt préventif.",""));return;}
+       if(evidence==null||evidence.volume().compareTo(draft.volume())!=0||evidence.sl().compareTo(draft.signal().sl())!=0||evidence.tp().compareTo(draft.signal().tp())!=0){stop();main.post(()->Store.log(app,"RÉCONCILIATION REQUISE","MT5","Ordre accepté mais position non confirmée ; arrêt préventif.",""));return;}
        db.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_OPEN,entry.brokerTicket());
       }
       main.post(()->Store.log(app,"POSITION CONFIRMÉE","MT5","Position identifiée par ticket, symbole, sens et référence RIKO.",""));
      }
      if(result==Result.SUBMISSION_UNKNOWN)stop();
      main.post(()->Store.log(app,"EXÉCUTION "+result,"MT5","Journal de transmission ; ACK ne prouve pas l’ouverture",""));
-    }catch(Exception|LinkageError e){stop();}
-    finally{admission.set(false);}
+    }catch(Exception|LinkageError e){stop();Store.log(app,"ARRÊT MT5","MT5","Erreur de transmission ou journal ; vérifier le terminal.","");}
    });
-  }catch(RuntimeException e){admission.set(false);stop();}
+  }catch(RuntimeException e){stop();Store.log(app,"ARRÊT MT5","MT5","File saturée ; vérifier les signaux non traités.","");}
  }
  private static ManagementPlan.Evidence reconcile(String token,ExecutionJournal.OpeningContext source,ExecutionLifecycle.Entry entry)throws Exception{
   if(source==null||entry==null||(!entry.state().equals(ExecutionLifecycle.State.ACKNOWLEDGED)&&!entry.state().equals(ExecutionLifecycle.State.OPEN)))return null;
@@ -105,8 +110,7 @@ final class CandidateExecutionSession {
  }
  void onManagement(long chat,long message,long stamp,ChannelFilter.Decision decision){
   String key=account,token=sessionToken;
-  if(dispatcher==null||key==null||token==null||decision.target()<=0)return;
-  if(!admission.compareAndSet(false,true)){Store.log(app,"GESTION IGNORÉE","MT5","Traitement précédent en cours","");return;}
+  if(dispatcher==null||key==null||token==null||decision.target()<=0||stamp<armedAt)return;
   final long epoch=generation;
   try{worker.submit(()->{
    try(ExecutionJournal db=new ExecutionJournal(app)){
@@ -136,13 +140,11 @@ final class CandidateExecutionSession {
     if(result==ManagementDispatch.Result.MANAGEMENT_CONFIRMED&&plan.action().equals("CLOSE"))db.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_CLOSED,entry.brokerTicket());
     if(result==ManagementDispatch.Result.SUBMISSION_UNKNOWN)stop();
     main.post(()->Store.log(app,"GESTION "+result,"MT5",plan.action()+" — résultat de réconciliation",""));
-   }catch(Exception|LinkageError e){stop();}
-   finally{admission.set(false);}
-  });}catch(RuntimeException e){admission.set(false);stop();}
+   }catch(Exception|LinkageError e){stop();Store.log(app,"ARRÊT MT5","MT5","Erreur de gestion ; vérifier le terminal.","");}
+  });}catch(RuntimeException e){stop();Store.log(app,"ARRÊT MT5","MT5","File de gestion saturée.","");}
  }
- private final java.util.concurrent.atomic.AtomicBoolean admission=new java.util.concurrent.atomic.AtomicBoolean();
  synchronized void stop(){
-  generation++;var d=dispatcher;dispatcher=null;account=null;sessionToken=null;boundServer=null;if(d!=null)d.stop();
+  generation++;starting=false;armedAt=0;state="ARRÊTÉ — vérifier toute position déjà ouverte";worker.getQueue().clear();var d=dispatcher;dispatcher=null;account=null;sessionToken=null;boundServer=null;if(d!=null)d.stop();
   try{bridge().getMethod("stopExecution").invoke(null);}catch(Exception|LinkageError ignored){}
  }
 }

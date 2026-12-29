@@ -15,7 +15,7 @@ public final class TdActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   session=MonitorSession.get(this);
   ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(1);root.setPadding(24,24,24,24);scroll.addView(root);setContentView(scroll);
-  text("TELEGRAM / SURVEILLANCE",23);text("Simulation uniquement. Le service reste indépendant de cet écran tant qu’Android le maintient. Aucun ordre réel.",14);
+  text("TELEGRAM / SURVEILLANCE",23);text("Surveillance des conversations autorisées. La copie réelle nécessite une activation séparée dans MT5. Le service reste indépendant de cet écran tant qu’Android le maintient.",14);
   status=text("Déconnecté",16);
   if(!TdGateway.packaged()){status.setText("Bibliothèque native absente");return;}
   appId=edit("API ID",false);hash=edit("API hash",true);
@@ -26,7 +26,7 @@ public final class TdActivity extends Activity {
   text("CONVERSATIONS / LISTE AUTORISÉE",19);button("Actualiser la liste",session.gateway::listChats);chatList=text("Liste disponible après connexion.",14);
   channels=edit("Identifiants des conversations, séparés par espace",false);channels.setText(Store.prefs(this).getString("sources","").replace("\n"," "));
   button("START — surveiller ces conversations",()->{session.arm(channels.getText().toString());refresh();});
-  button("STOP — désactiver la simulation",()->{session.disarm();session.status="Surveillance arrêtée";refresh();});
+  button("STOP — surveillance et copie",()->{session.disarm();session.status="Surveillance arrêtée";refresh();});
   button("Fermer la session et le service",()->{session.close();stopService(new Intent(this,MonitorService.class));refresh();});
   button("Révoquer la session Telegram",()->new AlertDialog.Builder(this).setTitle("Déconnexion Telegram").setMessage("Révoquer uniquement la session de RIKO ?").setNegativeButton("Annuler",null).setPositiveButton("Révoquer",(d,w)->session.logout()).show());
  }
@@ -41,7 +41,7 @@ public final class TdActivity extends Activity {
   }catch(Exception e){session.status="API ID / API hash invalide ou démarrage refusé";}
   refresh();
  }
- void refresh(){if(status!=null)status.setText(session.status+"\nService Android : "+(MonitorService.running?"actif":"arrêté")+"\nSimulation : "+(session.active()?"active":"arrêtée"));if(chatList!=null)chatList.setText(session.chats.isBlank()?"Liste disponible après connexion.":session.chats);}
+ void refresh(){if(status!=null)status.setText(session.status+"\nService Android : "+(MonitorService.running?"actif":"arrêté")+"\nSurveillance : "+(session.active()?"active":"arrêtée")+"\nMT5 : "+CandidateExecutionSession.get(this).state());if(chatList!=null)chatList.setText(session.chats.isBlank()?"Liste disponible après connexion.":session.chats);}
  @Override protected void onResume(){super.onResume();main.removeCallbacks(ticker);main.post(ticker);}
  @Override protected void onPause(){main.removeCallbacks(ticker);super.onPause();}
  TextView text(String s,int size){TextView v=new TextView(this);v.setTextSize(size);v.setText(s);root.addView(v);return v;}

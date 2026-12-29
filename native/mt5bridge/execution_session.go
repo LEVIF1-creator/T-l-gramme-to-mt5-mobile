@@ -10,8 +10,7 @@ import (
  "time"
 )
 
-// Candidate session boundary, exercised with a fake broker. Production
-// activation is intentionally unavailable until on-device qualification.
+// Explicitly armed session boundary; offline tests use a fake broker.
 // No credential is stored in this layer.
 type executionSession struct {
  mu sync.Mutex
@@ -43,7 +42,12 @@ func(s *executionSession) submit(i tradeIntent)(tradeOutcome,error){
  s.mu.Unlock()
  defer cancel()
  defer func(){s.mu.Lock();s.busy=false;s.mu.Unlock()}()
- o,err:=brokerExecute(ctx,s.client,s.binding,i)
+ client:=s.client
+ if s.binding.livePilot {
+  if s.freshManage==nil{return refused,errors.New("fresh broker connection unavailable")}
+  c,closeFn,e:=s.freshManage(ctx);if e!=nil{return refused,errors.New("fresh broker connection unavailable")};defer closeFn();client=c
+ }
+ o,err:=brokerExecute(ctx,client,s.binding,i)
  if o.state=="SUBMISSION_UNKNOWN"{s.stop()}
  return o,err
 }
@@ -68,15 +72,11 @@ type executionReceipt struct{
  State string `json:"state"`
  Ticket int64 `json:"ticket"`
  Retcode int `json:"retcode"`
+ Reason string `json:"reason,omitempty"`
 }
 
-// Only the capability gate is exported to Android in this candidate.
-// Qualification cannot be achieved by toggling a preference or guessing a
-// broker's account type. A future release must bind a qualified live session.
-func ExecutionCapability()string{
- if liveExecutionQualified{return "QUALIFIED"}
- return "LOCKED_PENDING_BROKER_AND_DEVICE_QUALIFICATION"
-}
+// Availability is not broker certification. A user must explicitly arm a bound session.
+func ExecutionCapability()string{return "EXPERIMENTAL_LIVE_OPT_IN"}
 
 // Encode the same response contract used by the future mobile sender.
 // No credentials or raw broker replies appear in this contract.
@@ -86,13 +86,12 @@ func(s *executionSession) submitJSON(raw string)(string,error){
  if w.Action!="OPEN"{return "",errors.New("management requires the owned-position interface")}
  o,err:=s.submit(w.intent())
  if err!=nil&&o.state==""{o.state="NOT_SENT"}
- b,e:=json.Marshal(executionReceipt{State:o.state,Ticket:o.ticket,Retcode:o.retcode})
+ reason:="";if err!=nil&&o.state=="NOT_SENT"{reason=err.Error()}
+ b,e:=json.Marshal(executionReceipt{State:o.state,Ticket:o.ticket,Retcode:o.retcode,Reason:reason})
  return string(b),e
 }
 
-// A production transport candidate, kept inaccessible until independent
-// qualification. Never change this gate based on a user-selected mode label.
-const liveExecutionQualified = false
+// The experimental real-account transport is available only through explicit session activation.
 
 var activeExecution struct{
  mu sync.Mutex
@@ -101,18 +100,19 @@ var activeExecution struct{
  close func()
 }
 
-// StartExecution accepts an explicitly bound account and policy. The public
-// build is locked; the code below is a candidate, not an attested broker API.
+// StartExecution accepts an explicitly bound account and policy; not an attested broker API.
 func StartExecution(login,password,server,endpoint,group,policy string)(string,error){
- if !liveExecutionQualified{return "",errors.New("live execution not qualified")}
  var p struct{
+  Consent string `json:"consent"`
+  MaxTotalLots float64 `json:"max_total_lots"`
+  Filling string `json:"filling"`
   MaxLots float64 `json:"max_lots"`
   MaxSpread float64 `json:"max_spread"`
   MaxDeviation float64 `json:"max_deviation"`
   DeviationPoints uint32 `json:"deviation_points"`
   Execution string `json:"execution"`
  }
- if len(policy)>2048||json.Unmarshal([]byte(policy),&p)!=nil||group==""||!positive(p.MaxLots)||!positive(p.MaxSpread)||!positive(p.MaxDeviation)||p.DeviationPoints==0{return "",errors.New("explicit account and limits required")}
+ if len(policy)>2048||json.Unmarshal([]byte(policy),&p)!=nil||p.Consent!="RIKO_V330_REAL_OPT_IN"||!positive(p.MaxLots)||!positive(p.MaxTotalLots)||p.MaxTotalLots<p.MaxLots||!positive(p.MaxSpread)||!positive(p.MaxDeviation)||p.DeviationPoints==0|| (p.Filling!="IOC"&&p.Filling!="FOK"){return "",errors.New("explicit account and limits required")}
  cfg,err:=config(login,password,server,endpoint,"REAL_READ_ONLY")
  if err!=nil{return "",err}
  switch p.Execution{case "MARKET":cfg.Execution=mtapi.ExecutionMarket;case "INSTANT":cfg.Execution=mtapi.ExecutionInstant;default:return "",errors.New("explicit execution mode required")}
@@ -127,7 +127,8 @@ func StartExecution(login,password,server,endpoint,group,policy string)(string,e
  c,err:=mtapi.Dial(ctx,cfg)
  if err!=nil{return "",errors.New("broker authentication failed")}
  a,err:=c.Account(ctx)
- b:=demoBinding{login:int64(cfg.Login),server:cfg.Server,group:group,maxLots:p.MaxLots,maxSpread:p.MaxSpread,maxDeviation:p.MaxDeviation,deviationPoints:p.DeviationPoints,verified:true}
+ if err!=nil||!verifyAccount(a,cfg)||a.Group==""||(group!=""&&group!=a.Group){c.Close();return "",errors.New("account or group mismatch")}
+ b:=demoBinding{login:int64(cfg.Login),server:a.Server,group:a.Group,maxLots:p.MaxLots,maxSpread:p.MaxSpread,maxDeviation:p.MaxDeviation,deviationPoints:p.DeviationPoints,verified:true,livePilot:true,maxTotalLots:p.MaxTotalLots,fillingIOC:p.Filling=="IOC"}
  if err!=nil||!verifyAccount(a,cfg)||!accountMatches(a,b){c.Close();return "",errors.New("account or group mismatch")}
  session:=newExecutionSession(c,b)
  session.freshRead=func(ctx context.Context)(positionReader,func(),error){
@@ -153,7 +154,6 @@ func StartExecution(login,password,server,endpoint,group,policy string)(string,e
 // SubmitExecution uses only a currently armed session token. Credentials
 // never travel in an individual order request. No fallback or automatic retry.
 func SubmitExecution(token,raw string)(string,error){
- if !liveExecutionQualified{return "",errors.New("live execution not qualified")}
  s,e:=activeSession(token)
  if e!=nil{return "",e}
  return s.submitJSON(raw)

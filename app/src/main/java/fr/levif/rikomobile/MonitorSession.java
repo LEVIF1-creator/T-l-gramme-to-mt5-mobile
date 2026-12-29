@@ -32,6 +32,7 @@ final class MonitorSession {
  }
  void start(int id,String hash){if(gateway.running()){status="Session déjà ouverte ou en fermeture";return;}disarm();chats="";status="Connexion…";gateway.start(id,hash);}
  void arm(String channelText){
+  disarm();
   try{
    if(!MonitorService.running||!gateway.ready())throw new IllegalStateException("Service ou Telegram non connecté");
    if(Store.symbols(app).isEmpty())throw new IllegalArgumentException("Instruments non configurés");
@@ -57,14 +58,14 @@ final class MonitorSession {
    long inferred=context.observe(chat,message,stamp,replyChat,replyMessage,raw,parsed);
    if(parsed.kind()==ChannelFilter.Kind.IGNORE)return;
    if(parsed.kind()!=ChannelFilter.Kind.OPEN){
-    Store.log(app,"GESTION À CONTRÔLER",src,parsed.kind()+" — "+parsed.reason()+" — cible "+parsed.target()+" — aucun ordre transmis","");
+    Store.log(app,"GESTION REÇUE",src,parsed.kind()+" — cible "+parsed.target(),"");
     if(inferred>0){Store.log(app,"CIBLE CONTEXTUELLE (SIMULATION)",src,"Signal d’origine "+inferred+" ; réponse précédente explicite. Aucun ordre transmis.","");}
-    else CandidateExecutionSession.get(app).onManagement(chat,message,stamp,parsed);
-    status="Instruction de gestion détectée, aucun ordre transmis";return;
+    else if(CandidateExecutionSession.get(app).active())CandidateExecutionSession.get(app).onManagement(chat,message,stamp,parsed);
+    status="Instruction de gestion détectée — voir journal";return;
    }
-   var cmd=parsed.command();boolean accepted=Store.accept(app,src,cmd.opening(),stamp);
-   status=accepted?"Signal simulé (message "+message+")":"Signal refusé ou déjà traité";
-   if(accepted){context.accepted(chat,message,stamp);var draft=Store.latestTelegramDraft(app);ShadowSession.get(app).check(chat,message,draft);CandidateExecutionSession.get(app).onOpen(chat,message,draft);}
+   var cmd=parsed.command();boolean live=CandidateExecutionSession.get(app).active();boolean accepted=Store.accept(app,src,message,cmd.opening(),stamp,live);
+   status=accepted?(live?"Signal reçu pour copie":"Signal simulé")+" (message "+message+")":"Signal refusé ou déjà traité";
+   if(accepted){context.accepted(chat,message,stamp);var draft=Store.latestTelegramDraft(app);if(live)CandidateExecutionSession.get(app).onOpen(chat,message,draft);else ShadowSession.get(app).check(chat,message,draft);}
    if(!Store.active(app))disarm();
   }catch(RuntimeException e){disarm();status="Surveillance arrêtée : erreur de stockage";}
  }

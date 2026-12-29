@@ -98,3 +98,23 @@ func TestUncertainSubmission(t *testing.T){
  f,b,i:=fixture();f.fail=errors.New("connection dropped");o,e:=brokerExecute(context.Background(),f,b,i);if e!=nil||o.state!="SUBMISSION_UNKNOWN"||f.calls!=1{t.Fatal("uncertain request not classified")}
  f,b,i=fixture();f.result.Order=0;o,e=brokerExecute(context.Background(),f,b,i);if e!=nil||o.state!="SUBMISSION_UNKNOWN"||f.calls!=1{t.Fatal("missing ticket not classified")}
 }
+
+type liveGuardFake struct{ *fakeTrade; pending []mtapi.RikoPendingEvidence; pendingErr error }
+func(f *liveGuardFake) RikoReadPendingEvidence(context.Context)([]mtapi.RikoPendingEvidence,error){return f.pending,f.pendingErr}
+func TestLivePilotAdmission(t *testing.T){
+ if _,e:=StartExecution("","","","","","{}");e==nil{t.Fatal("missing explicit consent accepted")}
+ if _,e:=SubmitExecution("unarmed","{}");e==nil{t.Fatal("unarmed order admitted")}
+ for _,name:=range []string{"valid","same symbol","pending symbol","cap","unknown pending","pending intent"}{
+  t.Run(name,func(t *testing.T){
+   f,b,i:=fixture();f.positions=nil;f.orders=nil;b.livePilot=true;b.maxTotalLots=.03;b.fillingIOC=true
+   g:=&liveGuardFake{fakeTrade:f}
+   switch name{case "same symbol":f.positions=[]mtapi.Position{{Symbol:i.symbol,Volume:.01}}
+   case "pending symbol":g.pending=[]mtapi.RikoPendingEvidence{{Symbol:i.symbol,RemainingRaw:1000000}}
+   case "cap":f.positions=[]mtapi.Position{{Symbol:"OTHER",Volume:.03}}
+   case "unknown pending":g.pendingErr=errors.New("unavailable")
+   case "pending intent":i.kind="LIMIT";i.entry=1.099}
+   o,e:=brokerExecute(context.Background(),g,b,i)
+   if name=="valid"{if e!=nil||o.state!="ACKNOWLEDGED"||f.calls!=1{t.Fatal("valid live pilot refused")}}else if e==nil||o.state!="NOT_SENT"||f.calls!=0{t.Fatal("unsafe live pilot admitted")}
+  })
+ }
+}

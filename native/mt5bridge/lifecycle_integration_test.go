@@ -106,6 +106,6 @@ func TestRikoContinuousOfflineLifecycle(t *testing.T){
   if l.connections!=l.closed{t.Fatal("fresh connection leak")}
   s.stop();i.sourceID=strings.Repeat("f",64)
   if o,_:=s.submit(i);o.state!="NOT_SENT"||l.calls!=5{t.Fatal("order admitted after STOP")}
-  if ExecutionCapability()!="LOCKED_PENDING_BROKER_AND_DEVICE_QUALIFICATION"{t.Fatal("real trading gate changed")}
+  if ExecutionCapability()!="EXPERIMENTAL_LIVE_OPT_IN"{t.Fatal("unexpected capability")}
  })}
 }

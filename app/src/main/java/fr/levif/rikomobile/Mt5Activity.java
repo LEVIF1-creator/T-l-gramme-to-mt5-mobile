@@ -15,8 +15,8 @@ public final class Mt5Activity extends Activity {
  boolean closed=false; int generation=0;
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(1);root.setPadding(24,24,24,24);scroll.addView(root);setContentView(scroll);
-  text("MT5 / COMPTES",24);text("Connexion expérimentale en lecture seule. Utiliser uniquement le mot de passe investisseur. Aucun ordre possible dans cette version.",15);
-  profile=new RadioGroup(this);RadioButton demo=new RadioButton(this);demo.setText("DÉMO — lecture seule");demo.setId(View.generateViewId());profile.addView(demo);RadioButton real=new RadioButton(this);real.setText("RÉEL — lecture seule");real.setId(View.generateViewId());profile.addView(real);profile.check(demo.getId());root.addView(profile);
+  text("MT5 / COMPTES",24);text("Lecture du compte et activation distincte du copieur réel. Transport expérimental.",15);
+  profile=new RadioGroup(this);RadioButton demo=new RadioButton(this);demo.setText("DÉMO — lecture seule");demo.setId(View.generateViewId());profile.addView(demo);RadioButton real=new RadioButton(this);real.setText("RÉEL — lecture seule");real.setId(View.generateViewId());profile.addView(real);profile.check(real.getId());root.addView(profile);
   login=edit("Numéro du compte MT5",false);password=edit("Mot de passe INVESTISSEUR",true);server=edit("Nom exact du serveur MT5",false);host=edit("Point d'accès TLS confirmé par le courtier (hôte:port)",false);
   status=text("Déconnecté",16);result=text("",15);result.setTextIsSelectable(true);
   discover=new Button(this);discover.setText("Rechercher le serveur MT5 officiel");root.addView(discover);discover.setOnClickListener(v->diagnostic(true));
@@ -45,13 +45,55 @@ public final class Mt5Activity extends Activity {
    }catch(Exception e){ShadowSession.get(this).stop();status.setText("Activation refusée : vérifier surveillance, compte et tolérances.");}
   });
   Button stop=new Button(this);stop.setText("STOP contrôle automatique MT5");root.addView(stop);stop.setOnClickListener(v->{ShadowSession.get(this).stop();status.setText("Contrôle automatique arrêté.");});
+  addRealActivation(real.getId());
   Button clear=new Button(this);clear.setText("Effacer / changer de compte");root.addView(clear);clear.setOnClickListener(v->clear());
   profile.setOnCheckedChangeListener((g,id)->clear());
   text("Les comptes ne sont jamais mélangés : changement de profil = effacement du formulaire et du résultat. Identifiants non enregistrés sur disque. Le contrôle automatique peut conserver le mot de passe investisseur en mémoire jusqu’à son arrêt. La nature démo du compte n’est pas encore vérifiée par le courtier.",13);
  }
+ void addRealActivation(int realId){
+  text("COPIE AUTOMATIQUE — COMPTE RÉEL",21);
+  text("Utiliser le mot de passe de trading (pas investisseur). Aucun ordre de test ; seuls les nouveaux messages complets de la conversation autorisée déclenchent une tentative. BUY/SELL marché uniquement. Une position ou un ordre existant sur le même instrument bloque une nouvelle ouverture. Le transport direct n'est pas certifié par le courtier.",14);
+  EditText trading=edit("Mot de passe TRADING réel",true);
+  EditText total=edit("Volume total maximal du compte en lots",false);
+  EditText points=edit("Déviation maximale en points MT5",false);
+  RadioGroup mode=new RadioGroup(this);
+  RadioButton market=new RadioButton(this);market.setId(View.generateViewId());market.setText("Exécution MARKET");
+  RadioButton instant=new RadioButton(this);instant.setId(View.generateViewId());instant.setText("Exécution INSTANT");
+  mode.addView(market);mode.addView(instant);root.addView(mode);
+  RadioGroup fill=new RadioGroup(this);
+  RadioButton ioc=new RadioButton(this);ioc.setId(View.generateViewId());ioc.setText("Remplissage IOC");
+  RadioButton fok=new RadioButton(this);fok.setId(View.generateViewId());fok.setText("Remplissage FOK");
+  fill.addView(ioc);fill.addView(fok);root.addView(fill);
+  text("Choisir les modes affichés dans les propriétés de l'instrument MT5. Les valeurs de spread et d'écart au signal sont celles des champs ci-dessus. STOP ne clôture pas les positions déjà ouvertes.",13);
+  Button enable=new Button(this);enable.setText("ACTIVER LA COPIE RÉELLE");root.addView(enable);
+  enable.setOnClickListener(v->{
+   try{
+    if(profile.getCheckedRadioButtonId()!=realId||!MonitorSession.get(this).active())throw new IllegalArgumentException("D'abord activer la conversation Telegram et sélectionner RÉEL");
+    String l=login.getText().toString().strip(),p=trading.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();
+    if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty())throw new IllegalArgumentException("Compte, serveur, hôte TLS et mot de passe de trading obligatoires");
+    var lot=SignalEngine.lot(Store.prefs(this).getString("lot",""));
+    var cap=SignalEngine.lot(total.getText().toString());
+    var sp=new java.math.BigDecimal(spread.getText().toString().replace(',','.'));
+    var dv=new java.math.BigDecimal(deviation.getText().toString().replace(',','.'));
+    long dev=Long.parseLong(points.getText().toString().strip());
+    if(cap.compareTo(lot)<0||sp.signum()<=0||dv.signum()<=0||dev<1||dev>4294967295L||mode.getCheckedRadioButtonId()==-1||fill.getCheckedRadioButtonId()==-1)throw new IllegalArgumentException("Renseigner toutes les limites et modes");
+    JSONObject policy=new JSONObject();policy.put("consent","RIKO_V330_REAL_OPT_IN");policy.put("max_lots",lot);policy.put("max_total_lots",cap);policy.put("max_spread",sp);policy.put("max_deviation",dv);policy.put("deviation_points",dev);
+    policy.put("execution",mode.getCheckedRadioButtonId()==market.getId()?"MARKET":"INSTANT");
+    policy.put("filling",fill.getCheckedRadioButtonId()==ioc.getId()?"IOC":"FOK");
+    new AlertDialog.Builder(this).setTitle("Autoriser les transactions réelles ?")
+     .setMessage("Compte "+l+" / "+s+"\nVolume par ordre : "+lot+" ; plafond total : "+cap+" lots. Les futurs signaux peuvent engager ton argent. Le connecteur est expérimental et peut refuser ou échouer. STOP empêche de nouveaux envois mais ne ferme pas une position existante.")
+     .setNegativeButton("Annuler",null).setPositiveButton("Activer le réel",(d,w)->{
+      ShadowSession.get(this).stop();
+      if(CandidateExecutionSession.get(this).start(l,p,s,h,"",policy.toString())){trading.setText("");password.setText("");status.setText("Connexion réelle en cours. Voir état et journal sur l’accueil.");}
+      else status.setText("Activation impossible : surveillance inactive ou session déjà armée.");
+     }).show();
+   }catch(Exception e){status.setText("Activation refusée : "+e.getMessage());}
+  });
+  Button stopReal=new Button(this);stopReal.setText("STOP COPIE RÉELLE");root.addView(stopReal);stopReal.setOnClickListener(v->{CandidateExecutionSession.get(this).stop();status.setText("Copie réelle arrêtée. Contrôler les positions déjà ouvertes dans MT5.");});
+ }
  TextView text(String s,int size){TextView v=new TextView(this);v.setTextSize(size);v.setText(s);root.addView(v);return v;}
  EditText edit(String hint,boolean secret){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);if(secret)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);root.addView(e);return e;}
- void clear(){ShadowSession.get(this).stop();generation++;login.setText("");password.setText("");server.setText("");host.setText("");result.setText("");if(qualificationResult!=null)qualificationResult.setText("Aucun diagnostic lancé.");status.setText("Déconnecté");busy(false);}
+ void clear(){CandidateExecutionSession.get(this).stop();ShadowSession.get(this).stop();generation++;login.setText("");password.setText("");server.setText("");host.setText("");result.setText("");if(qualificationResult!=null)qualificationResult.setText("Aucun diagnostic lancé.");status.setText("Déconnecté");busy(false);}
  void snapshot(String mode){String l=login.getText().toString().strip(),p=password.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty()){status.setText("Tous les champs sont requis");return;}
   final int attempt=++generation;password.setText("");result.setText("");busy(true);status.setText("Vérification du serveur et lecture...");
   worker.submit(()->{try{

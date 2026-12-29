@@ -65,6 +65,16 @@ func matchingFinalTradeEvent(expected uint32, ev TradeEvent) bool {
     return expected != 0 && ev.ActionID == expected && ev.Retcode != 10002
 }
 """
+# The broker's explicit filling mode must reach both opening and closing.
+s = replace_once(s, "type TradeOptions struct {\n", "type TradeOptions struct {\n\tFillingIOC bool // explicitly configured by the account owner\n")
+s = replace_once(s, "filling := uint32(wire.FillFOK)\n", "filling := uint32(wire.FillFOK)\n\tif opts.FillingIOC { filling = uint32(wire.FillIOC) }\n")
+s = replace_once(s, "\t\t\tTypeFilling:    wire.FillFOK,", "\t\t\tTypeFilling:    rikoFilling(opts),")
+s += """
+func rikoFilling(opts TradeOptions) uint32 {
+    if opts.FillingIOC { return wire.FillIOC }
+    return wire.FillFOK
+}
+"""
 trade.write_text(s)
 types.write_text(t)
 (root / "riko_transport_test.go").write_text("""package mtapi

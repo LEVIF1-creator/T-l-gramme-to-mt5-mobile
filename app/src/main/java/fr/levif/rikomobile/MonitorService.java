@@ -19,7 +19,7 @@ public final class MonitorService extends Service {
    PendingIntent stopAction=PendingIntent.getService(this,1,stop,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
    PendingIntent openAction=PendingIntent.getActivity(this,2,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
    Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
-    .setContentTitle("RIKO — session Telegram").setContentText("Surveillance et contrôle MT5 en lecture seule")
+    .setContentTitle("RIKO — session Telegram").setContentText("Surveillance Telegram — consulter RIKO pour l’état MT5")
     .setOngoing(true).setContentIntent(openAction)
     .addAction(new Notification.Action.Builder(null,"STOP RIKO",stopAction).build()).build();
    if(Build.VERSION.SDK_INT>=34)startForeground(701,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);else startForeground(701,n);

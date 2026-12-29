@@ -39,6 +39,9 @@ type demoBinding struct {
  deviationPoints uint32
  // Only a future verified broker provisioning step can enable this.
  verified bool
+ livePilot bool
+ maxTotalLots float64
+ fillingIOC bool
 }
 
 type tradeIntent struct {
@@ -81,10 +84,14 @@ func brokerExecute(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent
  if !b.verified||!positive(b.maxLots)||!positive(b.maxSpread)||!positive(b.maxDeviation)||b.deviationPoints==0{return refused,errors.New("verified demo policy required")}
  if !fresh(i.timestamp,5*time.Minute)||!regexp.MustCompile("^[A-Za-z0-9._-]{3,32}$").MatchString(i.symbol)||!regexp.MustCompile("^[a-f0-9]{64}$").MatchString(i.sourceID){return refused,errors.New("invalid or stale instruction")}
  a,err:=c.Account(ctx);if err!=nil||!accountMatches(a,b){return refused,errors.New("account identity mismatch")}
- opts:=mtapi.TradeOptions{Deviation:b.deviationPoints,Comment:"RIKO-"+i.sourceID[:20]}
+ opts:=mtapi.TradeOptions{Deviation:b.deviationPoints,Comment:"RIKO-"+i.sourceID[:20],FillingIOC:b.fillingIOC}
  if i.action=="OPEN"{
   if i.ticket!=0||!positive(i.volume)||i.volume>b.maxLots||!validLevels(i.side,i.entry,i.sl,i.tp){return refused,errors.New("opening parameters invalid")}
   if i.kind!="MARKET"&&i.kind!="LIMIT"&&i.kind!="STOP"{return refused,errors.New("order kind invalid")}
+  if b.livePilot {
+   if i.kind!="MARKET"{return refused,errors.New("pending orders not supported in this pilot")}
+   if e:=checkLiveExposure(ctx,c,b,i);e!=nil{return refused,e}
+  }
   if !openingSizeAllowed(ctx,c,i.symbol,i.side,i.volume){return refused,errors.New("fresh broker volume rules or instrument trade mode unavailable or incompatible")}
   q,err:=c.SubscribeQuote(ctx,i.symbol);if err!=nil||q.Symbol!=i.symbol||!fresh(q.Time,5*time.Second)||!positive(q.Bid)||!positive(q.Ask)||q.Ask<q.Bid||q.Ask-q.Bid>b.maxSpread{return refused,errors.New("quote invalid")}
   buy:=i.side=="BUY";price:=q.Bid;if buy{price=q.Ask}
@@ -136,4 +143,31 @@ func brokerExecute(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent
   r,e:=c.ModifyPosition(ctx,i.ticket,&i.sl,&i.tp,nil);return classify(r,e),nil
  }
  return refused,errors.New("matching position not found")
+}
+
+type strictPendingReader interface {
+ RikoReadPendingEvidence(context.Context)([]mtapi.RikoPendingEvidence,error)
+}
+
+// Until account hedging/netting mode is independently established, never
+// add to or net against existing same-symbol exposure. Total volume is
+// an explicit user cap across account positions and pending orders.
+func checkLiveExposure(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent)error{
+ if !positive(b.maxTotalLots){return errors.New("total volume limit absent")}
+ positions,e:=c.Positions(ctx);if e!=nil{return errors.New("position book unavailable")}
+ p,ok:=c.(strictPendingReader);if !ok{return errors.New("pending book unavailable")}
+ orders,e:=p.RikoReadPendingEvidence(ctx);if e!=nil{return errors.New("pending book unavailable")}
+ total:=i.volume
+ for _,v:=range positions {
+  if v.Symbol==i.symbol{return errors.New("existing same-symbol position; netting protection")}
+  if !positive(v.Volume){return errors.New("invalid position volume")}
+  total+=v.Volume
+ }
+ for _,v:=range orders {
+  if v.Symbol==i.symbol{return errors.New("existing same-symbol pending order; netting protection")}
+  if v.RemainingRaw==0{return errors.New("invalid pending volume")}
+  total+=float64(v.RemainingRaw)/lotUnit
+ }
+ if !positive(total)||total>b.maxTotalLots+1e-9{return errors.New("total volume cap exceeded")}
+ return nil
 }

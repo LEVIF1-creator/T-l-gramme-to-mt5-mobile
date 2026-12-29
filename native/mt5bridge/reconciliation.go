@@ -85,7 +85,6 @@ func(s *executionSession) reconcileOpening(sourceID,symbol,side string,ticket in
 // This interface does not send an order. It reads a new authenticated
 // broker snapshot, checks exact ownership, and fails closed on ambiguity.
 func ReconcileOpening(token,sourceID,symbol,side string,ticket int64)(string,error){
- if !liveExecutionQualified{return "",errors.New("live execution not qualified")}
  s,e:=activeSession(token)
  if e!=nil{return "",e}
  return s.reconcileOpening(sourceID,symbol,side,ticket)
