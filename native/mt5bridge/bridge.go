@@ -35,7 +35,9 @@ func config(login, investorPassword, server, endpoint, mode string)(mtapi.Config
 // Snapshot makes a bounded connection, fetches the account and positions,
 // and closes the session. Use an investor password. The profile label is
 // user-selected, NOT evidence that the broker account is a demo account.
-// Match account identity returned by the authenticated server before using quotes.
+// Check the authenticated session identity and reported server before using quotes.
+// The pinned library fills Account.Login from its authenticated config, not an
+// independent broker response field. This check is not a trade-permission attestation.
 func verifyAccount(a mtapi.Account,cfg mtapi.Config)bool{
  return a.Login>0&&uint64(a.Login)==cfg.Login&&a.Server!=""&&strings.EqualFold(strings.TrimSpace(a.Server),cfg.Server)
 }
