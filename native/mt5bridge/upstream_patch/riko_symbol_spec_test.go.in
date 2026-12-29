@@ -1,0 +1,43 @@
+package mtapi
+
+import (
+ "encoding/binary"
+ "math"
+ "testing"
+
+ "github.com/voorz/mtapi/internal/wire"
+)
+
+func rikoSpecFixture()([]byte,Symbol){
+ b:=make([]byte,4+rikoResolveSize)
+ binary.LittleEndian.PutUint32(b,1)
+ r:=b[4:]
+ copy(r[:64],wire.EncodeUTF16LE("XAUUSD.s"))
+ binary.LittleEndian.PutUint64(r[1396:],math.Float64bits(.01))
+ binary.LittleEndian.PutUint64(r[1456:],math.Float64bits(100))
+ binary.LittleEndian.PutUint32(r[1800:],4)
+ binary.LittleEndian.PutUint64(r[1872:],1_000_000)
+ binary.LittleEndian.PutUint64(r[1880:],10_000_000_000)
+ binary.LittleEndian.PutUint64(r[1888:],1_000_000)
+ return b,Symbol{Name:"XAUUSD.s",ID:7,Digits:2}
+}
+func TestRikoSymbolSpec(t *testing.T){
+ b,s:=rikoSpecFixture()
+ out,mode,e:=rikoDecodeSymbolSpec(b,s)
+ if e!=nil||mode!=4||out.MinVolume!=1_000_000||out.MaxVolume!=10_000_000_000||out.VolumeStep!=1_000_000||out.ContractSize!=100||out.Point!=.01{t.Fatalf("%+v %d %v",out,mode,e)}
+ cases:=[]struct{name string;mutate func([]byte,Symbol)([]byte,Symbol)}{
+  {"short",func(b []byte,s Symbol)([]byte,Symbol){return b[:len(b)-1],s}},
+  {"extra",func(b []byte,s Symbol)([]byte,Symbol){return append(b,0),s}},
+  {"wrong count",func(b []byte,s Symbol)([]byte,Symbol){b[0]=2;return b,s}},
+  {"wrong symbol",func(b []byte,s Symbol)([]byte,Symbol){s.Name="EURUSD";return b,s}},
+  {"missing name",func(b []byte,s Symbol)([]byte,Symbol){clear(b[4:68]);return b,s}},
+  {"zero step",func(b []byte,s Symbol)([]byte,Symbol){clear(b[4+1888:4+1896]);return b,s}},
+  {"overflow",func(b []byte,s Symbol)([]byte,Symbol){binary.LittleEndian.PutUint64(b[4+1880:],math.MaxUint64);return b,s}},
+  {"inconsistent max",func(b []byte,s Symbol)([]byte,Symbol){binary.LittleEndian.PutUint64(b[4+1880:],1);return b,s}},
+  {"nonincrement",func(b []byte,s Symbol)([]byte,Symbol){binary.LittleEndian.PutUint64(b[4+1872:],1_000_001);return b,s}},
+  {"bad point",func(b []byte,s Symbol)([]byte,Symbol){s.Digits=3;return b,s}},
+  {"nan contract",func(b []byte,s Symbol)([]byte,Symbol){binary.LittleEndian.PutUint64(b[4+1456:],math.Float64bits(math.NaN()));return b,s}},
+  {"invalid mode",func(b []byte,s Symbol)([]byte,Symbol){binary.LittleEndian.PutUint32(b[4+1800:],5);return b,s}},
+ }
+ for _,c:=range cases{t.Run(c.name,func(t *testing.T){b,s:=rikoSpecFixture();b,s=c.mutate(b,s);if _,_,e:=rikoDecodeSymbolSpec(b,s);e==nil{t.Fatal("invalid specification accepted")}})}
+}
