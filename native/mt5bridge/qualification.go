@@ -19,6 +19,10 @@ type qualificationEvidence struct {
  QuoteAvailable bool `json:"quote_available"`
  VolumeRulesAvailable bool `json:"volume_rules_available"`
  VolumeRulesReason string `json:"volume_rules_reason"`
+ SpecSource string `json:"spec_source"`
+ TradeMode string `json:"trade_mode"`
+ ContractSize float64 `json:"contract_size"`
+ Digits int `json:"digits"`
  MinLots float64 `json:"min_lots"`
  MaxLots float64 `json:"max_lots"`
  StepLots float64 `json:"step_lots"`
@@ -45,9 +49,20 @@ func QualificationSnapshot(login,investorPassword,server,endpoint,mode,symbol st
  ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second);defer cancel()
  c,e:=mtapi.Dial(ctx,cfg);if e!=nil{return "",errors.New("authenticated read unavailable")};defer c.Close()
  a,e:=c.Account(ctx);if e!=nil||!verifyAccount(a,cfg){return "",errors.New("account identity mismatch")}
+ spec,tradeMode,specErr:=c.RikoReadSymbolSpec(ctx,symbol)
  q,_:=c.SubscribeQuote(ctx,symbol)
- spec,ok:=c.Symbol(symbol)
  orders,e:=c.Orders(ctx);if e!=nil{return "",errors.New("pending order snapshot unavailable")}
- b,e:=json.Marshal(assessQualification(a,cfg,symbol,spec,ok,q,orders))
+ evidence:=assessQualification(a,cfg,symbol,spec,specErr==nil,q,orders)
+ if specErr!=nil{
+  evidence.VolumeRulesReason=specErr.Error()
+  evidence.SpecSource="UNAVAILABLE"
+ }else{
+  evidence.SpecSource="EXPERIMENTAL_READ_ONLY_RESOLVE"
+  evidence.TradeMode=[]string{"DISABLED","LONG_ONLY","SHORT_ONLY","CLOSE_ONLY","FULL"}[tradeMode]
+  evidence.ContractSize=spec.ContractSize
+  evidence.Digits=spec.Digits
+  evidence.VolumeRulesReason="Décodage expérimental : comparaison à la référence MT5 requise"
+ }
+ b,e:=json.Marshal(evidence)
  return string(b),e
 }
