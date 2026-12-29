@@ -4,6 +4,8 @@ package main
 import (
  "context"
  "crypto/tls"
+ "crypto/x509"
+ "errors"
  "fmt"
  "net"
  "net/http"
@@ -40,7 +42,15 @@ func main(){
     endpoint:=net.JoinHostPort(host,port)
     dialCtx,stop:=context.WithTimeout(ctx,4*time.Second)
     c,e:=(&tls.Dialer{NetDialer:&net.Dialer{Timeout:4*time.Second},Config:&tls.Config{ServerName:host,MinVersion:tls.VersionTLS12}}).DialContext(dialCtx,"tcp",endpoint)
-    if e!=nil{fmt.Printf("  %s: TLS verification or network failed\n",endpoint)}else{fmt.Printf("  %s: TLS verified; protocol and account type not yet verified\n",endpoint);c.Close()}
+    if e!=nil{var hostname x509.HostnameError
+     var authority x509.UnknownAuthorityError
+     var invalid x509.CertificateInvalidError
+     switch {
+     case errors.As(e,&hostname):fmt.Printf("  %s: certificate hostname mismatch (not trusted for this address)\n",endpoint)
+     case errors.As(e,&authority):fmt.Printf("  %s: certificate authority not trusted\n",endpoint)
+     case errors.As(e,&invalid):fmt.Printf("  %s: certificate invalid: %v\n",endpoint,invalid.Reason)
+     default:fmt.Printf("  %s: TLS error: %v\n",endpoint,e)
+     }}else{fmt.Printf("  %s: TLS verified; protocol and account type not yet verified\n",endpoint);c.Close()}
     stop()
    }
   }
