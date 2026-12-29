@@ -10,7 +10,7 @@ import java.util.concurrent.*;
 import java.lang.reflect.*;
 
 public final class Mt5Activity extends Activity {
- LinearLayout root; TextView status,result; EditText login,password,server,host; RadioGroup profile; Button refresh,preflight; EditText spread,deviation;
+ LinearLayout root; TextView status,result; EditText login,password,server,host; RadioGroup profile; Button refresh,preflight,discover,probe; EditText spread,deviation;
  final ExecutorService worker=Executors.newSingleThreadExecutor();
  boolean closed=false; int generation=0;
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -19,6 +19,9 @@ public final class Mt5Activity extends Activity {
   profile=new RadioGroup(this);RadioButton demo=new RadioButton(this);demo.setText("DÉMO — lecture seule");demo.setId(View.generateViewId());profile.addView(demo);RadioButton real=new RadioButton(this);real.setText("RÉEL — lecture seule");real.setId(View.generateViewId());profile.addView(real);profile.check(demo.getId());root.addView(profile);
   login=edit("Numéro du compte MT5",false);password=edit("Mot de passe INVESTISSEUR",true);server=edit("Nom exact du serveur MT5",false);host=edit("Point d'accès TLS confirmé par le courtier (hôte:port)",false);
   status=text("Déconnecté",16);result=text("",15);
+  discover=new Button(this);discover.setText("Rechercher le serveur MT5 officiel");root.addView(discover);discover.setOnClickListener(v->diagnostic(true));
+  probe=new Button(this);probe.setText("Tester la connexion sur ce téléphone (sans mot de passe)");root.addView(probe);probe.setOnClickListener(v->diagnostic(false));
+  text("L’annuaire fournit des candidats, pas une autorisation de connexion. Ne saisir un point d’accès qu’après confirmation par le courtier.",13);
   refresh=new Button(this);refresh.setText("Lire le compte et les positions");root.addView(refresh);refresh.setOnClickListener(v->snapshot(profile.getCheckedRadioButtonId()==demo.getId()?"DEMO":"REAL_READ_ONLY"));
   text("Contrôle du dernier signal Telegram (démo, sans ordre)",18);
   spread=edit("Spread maximal en unité de prix",false);deviation=edit("Écart maximal au signal en unité de prix",false);
@@ -30,9 +33,9 @@ public final class Mt5Activity extends Activity {
  }
  TextView text(String s,int size){TextView v=new TextView(this);v.setTextSize(size);v.setText(s);root.addView(v);return v;}
  EditText edit(String hint,boolean secret){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);if(secret)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);root.addView(e);return e;}
- void clear(){generation++;login.setText("");password.setText("");server.setText("");host.setText("");result.setText("");status.setText("Déconnecté");refresh.setEnabled(true);preflight.setEnabled(true);}
+ void clear(){generation++;login.setText("");password.setText("");server.setText("");host.setText("");result.setText("");status.setText("Déconnecté");busy(false);}
  void snapshot(String mode){String l=login.getText().toString().strip(),p=password.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty()){status.setText("Tous les champs sont requis");return;}
-  final int attempt=++generation;password.setText("");result.setText("");refresh.setEnabled(false);preflight.setEnabled(false);status.setText("Vérification du serveur et lecture...");
+  final int attempt=++generation;password.setText("");result.setText("");busy(true);status.setText("Vérification du serveur et lecture...");
   worker.submit(()->{try{
    Class<?> bridge=Class.forName("fr.levif.mt5bridge.Mt5bridge");Method method=bridge.getMethod("snapshot",String.class,String.class,String.class,String.class,String.class);
    String raw=(String)method.invoke(null,l,p,s,h,mode);JSONObject o=new JSONObject(raw);if(!o.optBoolean("read_only")||!mode.equals(o.optString("profile")))throw new IllegalStateException();
@@ -60,6 +63,21 @@ public final class Mt5Activity extends Activity {
    finishAttempt(attempt,check.eligible()?"Contrôles locaux réussis — aucun ordre":"Signal refusé — aucun ordre",draft.display()+"\nBid : "+bid+"\nAsk : "+ask+"\n"+check.reason()+"\nNature du compte non attestée par le courtier.");
   }catch(Exception|LinkageError e){finishAttempt(attempt,"Cotation indisponible ou connexion refusée","Aucun ordre transmis.");}});
  }
- void finishAttempt(int n,String s,String r){runOnUiThread(()->{if(!closed&&n==generation){status.setText(s);result.setText(r);refresh.setEnabled(true);}});}
+ void busy(boolean b){refresh.setEnabled(!b);preflight.setEnabled(!b);discover.setEnabled(!b);probe.setEnabled(!b);}
+ void diagnostic(boolean lookup){
+  final String value=(lookup?server:host).getText().toString().strip();
+  if(value.isEmpty()){status.setText(lookup?"Saisir le nom exact du serveur":"Saisir un hôte:port confirmé");return;}
+  final int attempt=++generation;busy(true);result.setText("");status.setText(lookup?"Recherche officielle…":"Test réseau et certificat…");
+  worker.submit(()->{try{
+   Class<?> bridge=Class.forName("fr.levif.mt5bridge.Mt5bridge");
+   Method method=bridge.getMethod(lookup?"discoverServer":"probeEndpoint",String.class);
+   JSONObject o=new JSONObject((String)method.invoke(null,value));
+   if(lookup){StringBuilder b=new StringBuilder();JSONArray a=o.optJSONArray("Candidates");
+    if(a!=null)for(int j=0;j<a.length();j++){JSONObject c=a.getJSONObject(j);b.append(c.getString("Endpoint")).append(c.optBoolean("DNS")?" — DNS":" — IP non utilisable avec la politique TLS actuelle").append("\n");}
+    finishAttempt(attempt,o.optBoolean("Found")?"Serveur trouvé dans l’annuaire":"Serveur absent de l’annuaire",b+"\nFaire confirmer l’hôte par le courtier. Aucun identifiant transmis.");
+   }else{finishAttempt(attempt,o.optBoolean("WebSocket")?"Transport WebSocket vérifié, authentification à tester":"Transport non vérifié","Étape : "+o.optString("Stage")+"\nTLS : "+o.optBoolean("TLS")+"\nHTTP : "+o.optInt("HTTP")+"\nAucun identifiant transmis.");}
+  }catch(Exception|LinkageError e){finishAttempt(attempt,"Diagnostic indisponible","Vérifier le serveur et le réseau.");}});
+ }
+ void finishAttempt(int n,String s,String r){runOnUiThread(()->{if(!closed&&n==generation){status.setText(s);result.setText(r);busy(false);}});}
  @Override protected void onDestroy(){closed=true;generation++;worker.shutdownNow();super.onDestroy();}
 }
