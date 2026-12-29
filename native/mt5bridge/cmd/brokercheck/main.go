@@ -23,7 +23,7 @@ func main(){
  ctx,cancel:=context.WithTimeout(context.Background(),45*time.Second);defer cancel()
  httpClient:=&http.Client{Timeout:12*time.Second,CheckRedirect:func(req *http.Request, via []*http.Request)error{return http.ErrUseLastResponse}}
  var companies []mtapi.CompanyResults
- for _,query:=range []string{"MetaQuotes-Demo","MetaQuotes"}{
+ for _,query:=range []string{"PUPrime-Live 6","PU Prime"}{
   found,err:=mtapi.SearchMQ(ctx,query,httpClient)
   if err!=nil{fmt.Println("Official directory lookup unavailable for",query);continue}
   fmt.Printf("Official directory lookup %q returned %d companies\n",query,len(found))
@@ -33,7 +33,7 @@ func main(){
  count:=0
  for _,company:=range companies{
   for _,s:=range company.Results{
-   if !strings.EqualFold(s.Name,"MetaQuotes-Demo"){continue}
+   if !strings.EqualFold(s.Name,"PUPrime-Live 6"){continue}
    fmt.Printf("Exact server match: %s; directory demo flag: %t\n",s.Name,s.IsDemo)
    fmt.Printf("Listed server: %s (%s)\n",s.Name,company.Company)
    for _,address:=range s.Access{
@@ -69,6 +69,21 @@ func main(){
  // The observed name is not yet a broker-attested identity. Probe only,
  // with normal CA and hostname verification, never sending credentials.
 
+ // Corroborate candidate DNS with the exact official-directory access point.
+ route:="acd69554582594acd.awsglobalaccelerator.com"
+ identity:="www7.pumt5web.com"
+ if !seen[route+":700"]{fmt.Println("Route no longer listed; stop");return}
+ dnsCtx,done:=context.WithTimeout(context.Background(),10*time.Second);defer done()
+ a,errA:=net.DefaultResolver.LookupHost(dnsCtx,route)
+ b,errB:=net.DefaultResolver.LookupHost(dnsCtx,identity)
+ cname,errC:=net.DefaultResolver.LookupCNAME(dnsCtx,identity)
+ fmt.Printf("Directory route DNS: %v (error %v); candidate DNS: %v (error %v); candidate CNAME: %q (error %v)\n",a,errA,b,errB,cname,errC)
+ same:=false
+ for _,x:=range a{for _,y:=range b{if x==y{same=true}}}
+ fmt.Printf("DNS address overlap: %t; direct CNAME match: %t\n",same,strings.EqualFold(strings.TrimSuffix(cname,"."),route))
+ probeWebsocket(identity+":700",identity)
+ probeWebsocket(route+":700",identity)
+ // No account credentials or authentication sent.
  if count==0{fmt.Println("No matching access point found; request broker-confirmed endpoint.")}
 }
 
