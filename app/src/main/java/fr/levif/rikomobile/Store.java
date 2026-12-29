@@ -10,11 +10,12 @@ final class Store {
  static Set<String> symbols(Context c){Set<String>s=new HashSet<>();for(String x:prefs(c).getString("symbols","").split(",")){if(!x.isBlank())s.add(x.strip().toUpperCase(Locale.ROOT));}return s;}
  static boolean sourceAllowed(Context c,String title){for(String x:prefs(c).getString("sources","").split("\n"))if(!x.isBlank()&&x.strip().equals(title))return true;return false;}
  static JSONArray entries(Context c){try{return new JSONArray(prefs(c).getString("journal","[]"));}catch(JSONException e){return new JSONArray();}}
- static synchronized void log(Context c,String state,String source,String detail,String ticket){append(c,state,source,detail,ticket,null,0);}
- private static void append(Context c,String state,String source,String detail,String ticket,String dedup,long day){
+ static synchronized void log(Context c,String state,String source,String detail,String ticket){append(c,state,source,detail,ticket,null,0,null);}
+ private static void append(Context c,String state,String source,String detail,String ticket,String dedup,long day,OrderDraft incoming){
   try{JSONArray old=entries(c),next=new JSONArray();JSONObject item=new JSONObject();item.put("time",System.currentTimeMillis());item.put("state",state);item.put("source",source);item.put("detail",detail);item.put("ticket",ticket);next.put(item);for(int i=0;i<Math.min(old.length(),119);i++)next.put(old.get(i));
    SharedPreferences.Editor ed=prefs(c).edit().putString("journal",next.toString());
    if(dedup!=null){Set<String> seen=new HashSet<>(prefs(c).getStringSet("seen",Collections.emptySet()));seen.add(dedup);ed.putStringSet("seen",seen).putLong("day",day).putInt("daily",daily(c,day)+1);}
+   if(incoming!=null){JSONObject t=new JSONObject();t.put("canonical",incoming.signal().canonical());t.put("volume",SignalEngine.fmt(incoming.volume()));t.put("receivedAt",incoming.receivedAt());ed.putString("latest_telegram_draft",t.toString());}
    if(!ed.commit())throw new IllegalStateException("Écriture locale impossible");c.sendBroadcast(new Intent(CHANGE).setPackage(c.getPackageName()));
   }catch(JSONException e){throw new IllegalStateException(e);}
  }
@@ -28,7 +29,7 @@ final class Store {
   if(prefs(c).getStringSet("seen",Collections.emptySet()).size()>=20000){prefs(c).edit().putBoolean("active",false).commit();log(c,"ARRÊT",source,"Capacité anti-doublons atteinte ; contrôle requis","");return false;}
   java.math.BigDecimal lot;try{lot=SignalEngine.lot(prefs(c).getString("lot",""));}catch(Exception e){log(c,"REFUS",source,"Volume non configuré","");return false;}
   OrderDraft draft=new OrderDraft(s,lot,stamp);
-  append(c,"SIMULÉ",source,"Signal validé localement — aucun ordre envoyé",draft.display(),key,day);return true;
+  append(c,"SIMULÉ",source,"Signal validé localement — aucun ordre envoyé",draft.display(),key,day,draft);return true;
  }
  static synchronized boolean acceptManual(Context c,SignalEngine.Signal s,java.math.BigDecimal volume){
   if(!symbols(c).contains(s.symbol()))return false;
@@ -39,4 +40,14 @@ final class Store {
   append(c,"SIMULÉ","Import manuel","Origine et fraîcheur non vérifiées ; aucun ordre transmis",draft.display(),key,day);return true;
  }
 
+ static OrderDraft latestTelegramDraft(Context c){
+  try{
+   JSONObject t=new JSONObject(prefs(c).getString("latest_telegram_draft",""));
+   String[] p=t.getString("canonical").split("\\|",-1);
+   if(p.length!=6)return null;
+   var parsed=SignalEngine.parse(p[1]+" "+(p[2].equals("MARKET")?"":p[2]+" ")+p[0]+" "+p[3]+"\nSL "+p[4]+"\nTP "+p[5],symbols(c));
+   if(!parsed.ok()||!parsed.signal().canonical().equals(t.getString("canonical")))return null;
+   return new OrderDraft(parsed.signal(),SignalEngine.lot(t.getString("volume")),t.getLong("receivedAt"));
+  }catch(Exception e){return null;}
+ }
 }
