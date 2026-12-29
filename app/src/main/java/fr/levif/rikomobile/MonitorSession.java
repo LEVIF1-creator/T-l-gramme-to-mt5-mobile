@@ -45,7 +45,7 @@ final class MonitorSession {
   }catch(Exception e){disarm();status="Activation refusée : configuration ou connexion incomplète";}
  }
  boolean active(){return armed&&MonitorService.running&&gateway.ready()&&Store.active(app);}
- void disarm(){armed=false;armedAt=0;gateway.allow(Set.of());Store.prefs(app).edit().putBoolean("active",false).commit();}
+ void disarm(){ShadowSession.get(app).stop();armed=false;armedAt=0;gateway.allow(Set.of());Store.prefs(app).edit().putBoolean("active",false).commit();}
  void close(){disarm();gateway.close();status="Fermeture de la session";}
  void logout(){disarm();gateway.logout();}
  void receive(long chat,long message,long stamp,long replyChat,long replyMessage,String raw){
@@ -56,6 +56,7 @@ final class MonitorSession {
    if(!parsed.ok()){Store.log(app,"REFUS",src,parsed.reason(),"");status="Signal non reconnu";return;}
    var cmd=parsed.command();if(cmd.kind()!=SignalCommand.Kind.OPEN){Store.log(app,"GESTION DÉTECTÉE",src,cmd.kind()+" — message d’origine "+cmd.target()+" — exécution MT5 non raccordée","");status="Instruction de gestion détectée, aucun ordre transmis";return;}boolean accepted=Store.accept(app,src,cmd.opening(),stamp);
    status=accepted?"Signal simulé (message "+message+")":"Signal refusé ou déjà traité";
+   if(accepted)ShadowSession.get(app).check(chat,message,Store.latestTelegramDraft(app));
    if(!Store.active(app))disarm();
   }catch(RuntimeException e){disarm();status="Surveillance arrêtée : erreur de stockage";}
  }
