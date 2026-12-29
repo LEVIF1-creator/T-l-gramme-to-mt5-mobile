@@ -15,9 +15,10 @@ public final class TelegramListener extends NotificationListenerService {
   Bundle ex=n.extras;if(ex==null)return;
   CharSequence conversation=ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);if(conversation==null)conversation=ex.getCharSequence(Notification.EXTRA_TITLE);
   String source=conversation==null?"":conversation.toString();if(!Store.sourceAllowed(this,source))return;
-  Notification.MessagingStyle style=Notification.MessagingStyle.extractMessagingStyleFromNotification(n);
-  if(style==null||style.getMessages().isEmpty()){Store.log(this,"REFUS",source,"Notification sans horodatage original exploitable","");return;}
-  Notification.MessagingStyle.Message m=style.getMessages().get(style.getMessages().size()-1);
+  Parcelable[] bundles=ex.getParcelableArray(Notification.EXTRA_MESSAGES);
+  List<Notification.MessagingStyle.Message> messages=bundles==null?Collections.emptyList():Notification.MessagingStyle.Message.getMessagesFromBundleArray(bundles);
+  if(messages.isEmpty()){Store.log(this,"REFUS",source,"Notification sans horodatage original exploitable","");return;}
+  Notification.MessagingStyle.Message m=messages.get(messages.size()-1);
   CharSequence body=m.getText();long stamp=m.getTimestamp();
   SignalEngine.Result r=SignalEngine.parse(body==null?null:body.toString(),Store.symbols(this));
   if(!r.ok()){Store.log(this,"REFUS",source,r.reason(),"");return;}
