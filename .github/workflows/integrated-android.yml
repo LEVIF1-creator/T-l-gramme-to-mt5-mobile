@@ -1,7 +1,7 @@
 name: Unified Telegram and MT5 Android build
 on:
   push:
-    branches: [v0.18-stop-and-reconciliation]
+    branches: [v0.20-execution-integration]
   workflow_dispatch:
 permissions:
   contents: read
@@ -72,6 +72,10 @@ jobs:
           grep 'quoteSnapshot(' "$RUNNER_TEMP/mt5methods.txt"
           grep 'discoverServer(' "$RUNNER_TEMP/mt5methods.txt"
           grep 'probeEndpoint(' "$RUNNER_TEMP/mt5methods.txt"
+          grep 'executionCapability(' "$RUNNER_TEMP/mt5methods.txt"
+          grep 'startExecution(' "$RUNNER_TEMP/mt5methods.txt"
+          grep 'submitExecution(' "$RUNNER_TEMP/mt5methods.txt"
+          grep 'stopExecution(' "$RUNNER_TEMP/mt5methods.txt"
       - name: Fetch previously verified artifacts by immutable ID
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,8 +109,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v0.18-alpha.apk
-          APK=dist/RIKO-Mobile-Bridge-v0.18-alpha.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v0.20-alpha.apk
+          APK=dist/RIKO-Mobile-Bridge-v0.20-alpha.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > dist/signature.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > dist/package.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" > dist/permissions.txt
@@ -126,11 +130,11 @@ jobs:
           RIKO_CERT_SHA256: ${{ vars.RIKO_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          bash scripts/sign-release.sh dist/RIKO-Mobile-Bridge-v0.18-alpha.apk dist/RIKO-Mobile-Bridge-signed-candidate.apk
+          bash scripts/sign-release.sh dist/RIKO-Mobile-Bridge-v0.20-alpha.apk dist/RIKO-Mobile-Bridge-signed-candidate.apk
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: RIKO-Mobile-Bridge-v0.18-mobile
+          name: RIKO-Mobile-Bridge-v0.20-mobile
           path: dist/
           if-no-files-found: error
           retention-days: 7
