@@ -31,13 +31,14 @@ func (f *fakeTrade) BuyLimit(context.Context,string,float64,float64,mtapi.TradeO
 func (f *fakeTrade) SellLimit(context.Context,string,float64,float64,mtapi.TradeOptions)(mtapi.TradeResult,error){return f.call("SELL_LIMIT")}
 func (f *fakeTrade) BuyStop(context.Context,string,float64,float64,mtapi.TradeOptions)(mtapi.TradeResult,error){return f.call("BUY_STOP")}
 func (f *fakeTrade) SellStop(context.Context,string,float64,float64,mtapi.TradeOptions)(mtapi.TradeResult,error){return f.call("SELL_STOP")}
+func (f *fakeTrade) PartialClose(context.Context,int64,float64,*mtapi.PositionRef,mtapi.TradeOptions)(mtapi.TradeResult,error){return f.call("PARTIAL")}
 func (f *fakeTrade) ClosePosition(context.Context,int64,*mtapi.PositionRef,mtapi.TradeOptions)(mtapi.TradeResult,error){return f.call("CLOSE")}
 func (f *fakeTrade) ModifyPosition(context.Context,int64,*float64,*float64,*mtapi.PositionRef)(mtapi.TradeResult,error){return f.call("MODIFY")}
 func (f *fakeTrade) CancelOrder(context.Context,int64,*mtapi.OrderRef)(mtapi.TradeResult,error){return f.call("CANCEL")}
 
 func fixture()(*fakeTrade,demoBinding,tradeIntent){
  a:=mtapi.Account{Login:123,Server:"example-demo",Group:"confirmed-demo"}
- return &fakeTrade{account:a,quote:mtapi.Quote{Symbol:"EURUSD",Bid:1.1000,Ask:1.1001,Time:time.Now()},positions:[]mtapi.Position{{Ticket:23,Symbol:"EURUSD",Type:mtapi.TypeBuy}},orders:[]mtapi.Order{{Ticket:24,Symbol:"EURUSD"}},result:mtapi.TradeResult{Retcode:10009,Order:23}},demoBinding{login:123,server:a.Server,group:a.Group,maxLots:0.02,maxSpread:0.001,maxDeviation:0.001,deviationPoints:10,verified:true},tradeIntent{action:"OPEN",side:"BUY",kind:"MARKET",symbol:"EURUSD",sourceID:strings.Repeat("a",64),volume:0.01,entry:1.1001,sl:1.095,tp:1.11,timestamp:time.Now()}
+ return &fakeTrade{account:a,quote:mtapi.Quote{Symbol:"EURUSD",Bid:1.1000,Ask:1.1001,Time:time.Now()},positions:[]mtapi.Position{{Ticket:23,Symbol:"EURUSD",Type:mtapi.TypeBuy,Volume:0.03,Price:1.099,SL:1.095,TP:1.11}},orders:[]mtapi.Order{{Ticket:24,Symbol:"EURUSD"}},result:mtapi.TradeResult{Retcode:10009,Order:23}},demoBinding{login:123,server:a.Server,group:a.Group,maxLots:0.02,maxSpread:0.001,maxDeviation:0.001,deviationPoints:10,verified:true},tradeIntent{action:"OPEN",side:"BUY",kind:"MARKET",symbol:"EURUSD",sourceID:strings.Repeat("a",64),volume:0.01,entry:1.1001,sl:1.095,tp:1.11,timestamp:time.Now()}
 }
 func TestBrokerDispatch(t *testing.T){
  for _,x:=range []struct{kind,side,method string;entry,sl,tp float64}{
@@ -67,6 +68,22 @@ func TestBrokerFailsClosed(t *testing.T){
  "partial protection":func(f *fakeTrade,b *demoBinding,i *tradeIntent){i.action="MODIFY";i.ticket=23;i.tp=0},
  }
  for name,change:=range cases{t.Run(name,func(t *testing.T){f,b,i:=fixture();change(f,&b,&i);o,e:=brokerExecute(context.Background(),f,b,i);if e==nil||o.state!="NOT_SENT"||f.calls!=0{t.Fatal("unsafe request reached transport")}})}
+}
+func TestBreakEvenAndPartial(t *testing.T){
+ for _,action:=range []string{"BREAK_EVEN","PARTIAL"}{
+  f,b,i:=fixture();i.action=action;i.ticket=23
+  o,e:=brokerExecute(context.Background(),f,b,i)
+  if e!=nil||o.state!="ACKNOWLEDGED"||f.calls!=1{t.Fatalf("%s %v %v",action,o,e)}
+ }
+ f,b,i:=fixture();i.action="PARTIAL";i.ticket=23;i.volume=0.03
+ o,e:=brokerExecute(context.Background(),f,b,i)
+ if e==nil||o.state!="NOT_SENT"||f.calls!=0{t.Fatal("full close disguised as partial")}
+ f,b,i=fixture();i.action="BREAK_EVEN";i.ticket=23;f.positions[0].SL=1.0995
+ o,e=brokerExecute(context.Background(),f,b,i)
+ if e==nil||o.state!="NOT_SENT"||f.calls!=0{t.Fatal("break-even would worsen SL")}
+ f,b,i=fixture();ctx,cancel:=context.WithCancel(context.Background());cancel()
+ o,e=brokerExecute(ctx,f,b,i)
+ if e==nil||o.state!="NOT_SENT"||f.calls!=0{t.Fatal("stopped request sent")}
 }
 func TestUncertainSubmission(t *testing.T){
  f,b,i:=fixture();f.fail=errors.New("connection dropped");o,e:=brokerExecute(context.Background(),f,b,i);if e!=nil||o.state!="SUBMISSION_UNKNOWN"||f.calls!=1{t.Fatal("uncertain request not classified")}
