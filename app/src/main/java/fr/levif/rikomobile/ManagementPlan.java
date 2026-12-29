@@ -8,7 +8,9 @@ import java.util.Objects;
  * No order transmission or inferred partial size.
  */
 final class ManagementPlan {
- record Evidence(long ticket,String symbol,String side,BigDecimal entry,BigDecimal volume,BigDecimal sl,BigDecimal tp,boolean confirmed){}
+ record Evidence(long ticket,String symbol,String side,BigDecimal entry,BigDecimal volume,BigDecimal sl,BigDecimal tp,boolean confirmed,BigDecimal minimum,BigDecimal step){
+  Evidence(long ticket,String symbol,String side,BigDecimal entry,BigDecimal volume,BigDecimal sl,BigDecimal tp,boolean confirmed){this(ticket,symbol,side,entry,volume,sl,tp,confirmed,null,null);}
+ }
  record Plan(String action,long ticket,String symbol,BigDecimal volume,BigDecimal sl,BigDecimal tp,String reason){
   boolean allowed(){return !action.isEmpty();}
  }
