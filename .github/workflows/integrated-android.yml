@@ -1,7 +1,7 @@
 name: Unified Telegram and MT5 Android build
 on:
   push:
-    branches: [v0.15-real-shadow]
+    branches: [v0.18-stop-and-reconciliation]
   workflow_dispatch:
 permissions:
   contents: read
@@ -99,8 +99,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v0.15-alpha.apk
-          APK=dist/RIKO-Mobile-Bridge-v0.15-alpha.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v0.18-alpha.apk
+          APK=dist/RIKO-Mobile-Bridge-v0.18-alpha.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > dist/signature.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > dist/package.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" > dist/permissions.txt
@@ -108,11 +108,11 @@ jobs:
           grep -Fx lib/arm64-v8a/libtdjsonjava.so dist/apk-files.txt
           grep -Fx lib/arm64-v8a/libgojni.so dist/apk-files.txt
           if grep -E 'BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE|READ_SMS|RECEIVE_SMS|READ_CONTACTS' dist/permissions.txt; then exit 1; fi
-          printf 'TDLib artifact: 18128234373\nMT5: rebuilt from pinned source\nMode: Telegram simulation; automatic read-only MT5 preflight; trading disabled\n' > dist/provenance.txt
+          printf 'TDLib artifact: 18128234373\nMT5: rebuilt from pinned source\nMode: Telegram simulation; automatic read-only MT5 preflight; STOP and filter; trading disabled\n' > dist/provenance.txt
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: RIKO-Mobile-Bridge-v0.15-mobile
+          name: RIKO-Mobile-Bridge-v0.18-mobile
           path: dist/
           if-no-files-found: error
           retention-days: 7
