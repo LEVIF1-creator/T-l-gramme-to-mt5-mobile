@@ -44,12 +44,13 @@ final class ShadowSession {
    try{
     Class<?> bridge=Class.forName("fr.levif.mt5bridge.Mt5bridge");
     var method=bridge.getMethod("quoteSnapshot",String.class,String.class,String.class,String.class,String.class,String.class);
-    JSONObject q=new JSONObject((String)method.invoke(null,b.login(),b.password(),b.server(),b.host(),b.mode(),draft.signal().symbol()));
+    String brokerSymbol=BrokerSymbols.resolve(b.server(),draft.signal().symbol());
+    JSONObject q=new JSONObject((String)method.invoke(null,b.login(),b.password(),b.server(),b.host(),b.mode(),brokerSymbol));
     long now=System.currentTimeMillis();
-    if(!q.optBoolean("read_only")||!b.mode().equals(q.optString("profile"))||!draft.signal().symbol().equals(q.optString("symbol"))||!SignalEngine.fresh(now,q.optLong("received_at"),5000))throw new IllegalStateException();
+    if(!q.optBoolean("read_only")||!b.mode().equals(q.optString("profile"))||!brokerSymbol.equals(q.optString("symbol"))||!SignalEngine.fresh(now,q.optLong("received_at"),5000))throw new IllegalStateException();
     var a=draft.assess(new BigDecimal(q.getString("bid")),new BigDecimal(q.getString("ask")),b.spread(),b.deviation(),now);
     state=a.eligible()?"CONTRÔLE VALIDÉ":"CONTRÔLE REFUSÉ";
-    detail="Message "+message+" : "+a.reason()+" | "+draft.display();
+    detail="Message "+message+" : "+draft.signal().symbol()+" → "+brokerSymbol+" | "+a.reason()+" | "+draft.display();
    }catch(Exception|LinkageError ignored){}
    String finalState=state,finalDetail=detail;
    main.post(()->{busy=false;if(token==generation&&binding!=null&&MonitorSession.get(app).active()){
