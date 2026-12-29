@@ -71,8 +71,8 @@ func(s *executionSession) manage(original string,i tradeIntent)(tradeOutcome,err
  if e!=nil||proof.State!="OPEN_CONFIRMED"{closeFn();return refused,errors.New("ownership unconfirmed")}
  if !fresh(i.timestamp,5*time.Minute)||ctx.Err()!=nil{closeFn();return refused,errors.New("stopped or expired")}
  if i.action=="PARTIAL"{
-  spec,ok:=c.(symbolReader)
-  if !ok||!partialSizeAllowed(spec,i.symbol,proof.Volume,i.volume){closeFn();return refused,errors.New("broker volume rules unavailable or invalid partial size")}
+  spec,mode,ok:=readVolumeRules(ctx,c,i.symbol)
+  if !ok||mode==0||!partialSizeAllowed(spec,proof.Volume,i.volume){closeFn();return refused,errors.New("broker volume rules unavailable or invalid partial size")}
  }
  o,e:=brokerExecute(ctx,c,s.binding,i)
  closeFn()
