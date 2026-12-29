@@ -7,8 +7,8 @@ import java.util.Objects;
  * An uncertain submission is never automatically repeated.
  */
 public final class ExecutionLifecycle {
- public enum State { VALIDATED, RESERVED, SUBMISSION_UNKNOWN, ACKNOWLEDGED, REJECTED, OPEN, CLOSED, CANCELLED }
- public enum Evidence { RESERVE, REQUEST_INTERRUPTED, BROKER_ACK, BROKER_REJECT, BROKER_OPEN, BROKER_CLOSED, BROKER_CANCEL }
+ public enum State { VALIDATED, RESERVED, SUBMISSION_UNKNOWN, ACKNOWLEDGED, NOT_SENT, REJECTED, OPEN, CLOSED, CANCELLED }
+ public enum Evidence { RESERVE, LOCAL_REFUSED, REQUEST_INTERRUPTED, BROKER_ACK, BROKER_REJECT, BROKER_OPEN, BROKER_CLOSED, BROKER_CANCEL }
  public record Entry(String id,String accountKey,State state,String brokerTicket,BigDecimal volume) {
   public Entry {
    Objects.requireNonNull(id);Objects.requireNonNull(accountKey);Objects.requireNonNull(state);Objects.requireNonNull(brokerTicket);Objects.requireNonNull(volume);
@@ -27,7 +27,7 @@ public final class ExecutionLifecycle {
   if(!e.accountKey().equals(accountKey))throw new IllegalArgumentException("Account mismatch");
   State next=switch(e.state()){
    case VALIDATED -> event==Evidence.RESERVE?State.RESERVED:null;
-   case RESERVED -> switch(event){case REQUEST_INTERRUPTED -> State.SUBMISSION_UNKNOWN;case BROKER_ACK -> State.ACKNOWLEDGED;case BROKER_REJECT -> State.REJECTED;default -> null;};
+   case RESERVED -> switch(event){case LOCAL_REFUSED -> State.NOT_SENT;case REQUEST_INTERRUPTED -> State.SUBMISSION_UNKNOWN;case BROKER_ACK -> State.ACKNOWLEDGED;case BROKER_REJECT -> State.REJECTED;default -> null;};
    case SUBMISSION_UNKNOWN -> switch(event){case BROKER_ACK -> State.ACKNOWLEDGED;case BROKER_OPEN -> State.OPEN;case BROKER_CLOSED -> State.CLOSED;case BROKER_REJECT -> State.REJECTED;default -> null;};
    case ACKNOWLEDGED -> switch(event){case BROKER_OPEN -> State.OPEN;case BROKER_CLOSED -> State.CLOSED;case BROKER_CANCEL -> State.CANCELLED;default -> null;};
    case OPEN -> event==Evidence.BROKER_CLOSED?State.CLOSED:null;
