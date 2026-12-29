@@ -24,3 +24,5 @@ jobs:
       - run: python3 mobile-ai/adaptive.py selftest
 
       - run: python3 mobile-ai/watchdog.py selftest
+
+      - run: python3 mobile-ai/bridge.py selftest

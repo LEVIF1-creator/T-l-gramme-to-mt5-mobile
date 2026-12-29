@@ -41,6 +41,10 @@ public final class MainActivity extends Activity {
   button("Interpréter et vérifier",this::preview);
   text("02 / JOURNAL LOCAL",19);journal=text("",14);button("Actualiser",this::refresh);
   button("Exporter les références RIKO Memory",this::chooseMemoryExport);
+  text("03 / INTELLIGENCE LOCALE",19);
+  EditText bridgeKey=edit("Clé locale de la passerelle RIKO","",false);bridgeKey.setInputType(129);
+  TextView analysis=text("Rapport non connecté",14);
+  button("Actualiser les analyses",()->{String key=bridgeKey.getText().toString().strip();if(!key.matches("[a-f0-9]{64}")){toast("Clé locale invalide");return;}analysis.setText("Lecture locale…");new Thread(()->{try(ExecutionJournal db=new ExecutionJournal(getApplicationContext())){JSONObject out=new JSONObject();out.put("schema","RIKO_OPENING_REFERENCES_V1");out.put("rows",db.confirmedOpeningReferences());JSONObject report=LocalAnalytics.report(key,out);runOnUiThread(()->analysis.setText(report.toString()));}catch(Exception e){runOnUiThread(()->analysis.setText("Passerelle indisponible ou rapport refusé"));}},"riko-analytics").start();});
   button("Ouvrir MT5 (aucun ordre envoyé)",()->{Intent i=getPackageManager().getLaunchIntentForPackage("net.metaquotes.metatrader5");if(i==null)toast("MT5 introuvable");else startActivity(i);});
   text("Les imports manuels ne peuvent jamais déclencher un ordre réel. Ordres MARKET uniquement ; les messages ambigus et les ordres en attente ne sont pas transmis.",13);
   handleShare(getIntent());refresh();
