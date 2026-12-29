@@ -1,7 +1,7 @@
 name: Unified Telegram and MT5 Android build
 on:
   push:
-    branches: [v0.28-symbol-reference]
+    branches: [v0.28-symbol-decoder]
   workflow_dispatch:
 permissions:
   contents: read
