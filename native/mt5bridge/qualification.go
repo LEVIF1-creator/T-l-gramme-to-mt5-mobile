@@ -18,6 +18,7 @@ type qualificationEvidence struct {
  Symbol string `json:"symbol"`
  QuoteAvailable bool `json:"quote_available"`
  VolumeRulesAvailable bool `json:"volume_rules_available"`
+ VolumeRulesReason string `json:"volume_rules_reason"`
  MinLots float64 `json:"min_lots"`
  MaxLots float64 `json:"max_lots"`
  StepLots float64 `json:"step_lots"`
@@ -27,8 +28,11 @@ type qualificationEvidence struct {
 }
 func assessQualification(a mtapi.Account,cfg mtapi.Config,symbol string,spec mtapi.Symbol,found bool,q mtapi.Quote,orders []mtapi.Order)qualificationEvidence{
  out:=qualificationEvidence{AccountIdentity:verifyAccount(a,cfg),GroupAvailable:a.Group!="",Symbol:symbol,QuoteAvailable:q.Symbol==symbol&&positive(q.Bid)&&positive(q.Ask)&&q.Ask>=q.Bid&&fresh(q.Time,5*time.Second),PendingOrders:len(orders),LiveCapability:ExecutionCapability()}
+ // The pinned client parses the short symbol directory but does not decode
+ // volume constraints in its full specification reader. Zero is unknown.
+ out.VolumeRulesReason="Contraintes de volume non décodées par le connecteur actuel"
  if found&&spec.Name==symbol&&spec.MinVolume>0&&spec.MaxVolume>=spec.MinVolume&&spec.VolumeStep>0 {
-  out.VolumeRulesAvailable=true;out.MinLots=float64(spec.MinVolume)/lotUnit;out.MaxLots=float64(spec.MaxVolume)/lotUnit;out.StepLots=float64(spec.VolumeStep)/lotUnit
+  out.VolumeRulesAvailable=true;out.VolumeRulesReason="Contraintes de volume renseignées par le connecteur";out.MinLots=float64(spec.MinVolume)/lotUnit;out.MaxLots=float64(spec.MaxVolume)/lotUnit;out.StepLots=float64(spec.VolumeStep)/lotUnit
  }
  // No pending-order comment or history is reliably decoded by this
  // pinned dependency. Absence of an order is not proof of cancellation.
