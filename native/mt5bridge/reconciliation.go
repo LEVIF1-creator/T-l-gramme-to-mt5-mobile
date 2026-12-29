@@ -22,6 +22,8 @@ type openingEvidence struct {
  Volume float64 `json:"volume"`
  SL float64 `json:"sl"`
  TP float64 `json:"tp"`
+ MinVolume float64 `json:"min_volume"`
+ VolumeStep float64 `json:"volume_step"`
 }
 func findOwnedPosition(positions []mtapi.Position,sourceID,symbol,side string,ticket int64)(openingEvidence,error){
  absent:=openingEvidence{State:"UNCONFIRMED"}
@@ -50,7 +52,16 @@ func readOpening(ctx context.Context,c positionReader,b demoBinding,sourceID,sym
  if e!=nil||!accountMatches(a,b){return openingEvidence{State:"UNCONFIRMED"},errors.New("account mismatch")}
  positions,e:=c.Positions(ctx)
  if e!=nil{return openingEvidence{State:"UNCONFIRMED"},errors.New("position evidence unavailable")}
- return findOwnedPosition(positions,sourceID,symbol,side,ticket)
+ proof,e:=findOwnedPosition(positions,sourceID,symbol,side,ticket)
+ if e==nil&&proof.State=="OPEN_CONFIRMED"{
+  if reader,ok:=c.(symbolReader);ok{
+   if spec,found:=reader.Symbol(symbol);found&&spec.Name==symbol&&spec.MinVolume>0&&spec.VolumeStep>0&&spec.MaxVolume>=spec.MinVolume{
+    proof.MinVolume=float64(spec.MinVolume)/lotUnit
+    proof.VolumeStep=float64(spec.VolumeStep)/lotUnit
+   }
+  }
+ }
+ return proof,e
 }
 type freshPositionReader func(context.Context)(positionReader,func(),error)
 
