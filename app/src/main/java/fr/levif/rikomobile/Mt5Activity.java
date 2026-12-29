@@ -92,7 +92,9 @@ public final class Mt5Activity extends Activity {
    Class<?> bridge=Class.forName("fr.levif.mt5bridge.Mt5bridge");
    Method m=bridge.getMethod("qualificationSnapshot",String.class,String.class,String.class,String.class,String.class,String.class);
    JSONObject q=new JSONObject((String)m.invoke(null,l,p,s,h,mode,brokerSymbol));
+   if(!brokerSymbol.equals(q.optString("symbol")))throw new IllegalStateException("Instrument différent");
    String report="Instrument : "+symbol+" → "+brokerSymbol+"\nIdentité du compte : "+q.optBoolean("account_identity")+"\nGroupe renseigné : "+q.optBoolean("group_available")+"\nCotation : "+q.optBoolean("quote_available")+"\nRègles de volume disponibles : "+q.optBoolean("volume_rules_available");
+   if(!q.optBoolean("volume_rules_available"))report+="\n"+q.optString("volume_rules_reason","Règles de volume inconnues");
    if(q.optBoolean("volume_rules_available"))report+="\nMinimum : "+q.optString("min_lots")+"\nMaximum : "+q.optString("max_lots")+"\nPas : "+q.optString("step_lots");
    report+="\nOrdres en attente : "+q.optInt("pending_orders")+"\nIdentification des ordres en attente : "+q.optBoolean("pending_ownership_available")+"\nExécution : "+q.optString("live_capability")+"\nAucun ordre transmis. Ce diagnostic ne confirme pas les droits de trading.";
    finishQualification(attempt,"Qualification terminée",report);
