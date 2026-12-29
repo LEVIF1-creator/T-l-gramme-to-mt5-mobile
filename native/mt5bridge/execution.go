@@ -99,6 +99,7 @@ func brokerExecute(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent
    if math.Abs(price-i.entry)>b.maxDeviation||!validLevels(i.side,price,i.sl,i.tp)||!validLevels(i.side,map[bool]float64{true:q.Bid,false:q.Ask}[buy],i.sl,i.tp){return refused,errors.New("price or protection outside limits")}
   }else if (i.kind=="LIMIT"&&((buy&&i.entry>=q.Ask)||(!buy&&i.entry<=q.Bid)))||(i.kind=="STOP"&&((buy&&i.entry<=q.Ask)||(!buy&&i.entry>=q.Bid))){return refused,errors.New("pending order on wrong side")}
   if ctx.Err()!=nil{return refused,ctx.Err()}
+  if !fresh(i.timestamp,5*time.Minute){return refused,errors.New("instruction expired before submission")}
   opts.SL=i.sl;opts.TP=i.tp
   var r mtapi.TradeResult
   switch i.kind+"/"+i.side {
@@ -114,7 +115,8 @@ func brokerExecute(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent
  if i.ticket<=0{return refused,errors.New("journal ticket required")}
  if i.action=="CANCEL"{
   orders,err:=c.Orders(ctx);if err!=nil{return refused,errors.New("orders unavailable")}
-  for _,o:=range orders{if o.Ticket==i.ticket&&o.Symbol==i.symbol{if ctx.Err()!=nil{return refused,ctx.Err()};r,e:=c.CancelOrder(ctx,i.ticket,nil);return classify(r,e),nil}}
+  for _,o:=range orders{if o.Ticket==i.ticket&&o.Symbol==i.symbol{if ctx.Err()!=nil{return refused,ctx.Err()}
+  if !fresh(i.timestamp,5*time.Minute){return refused,errors.New("instruction expired before submission")};r,e:=c.CancelOrder(ctx,i.ticket,nil);return classify(r,e),nil}}
   return refused,errors.New("matching pending order not found")
  }
  if i.action!="CLOSE"&&i.action!="MODIFY"&&i.action!="BREAK_EVEN"&&i.action!="PARTIAL"{return refused,errors.New("unsupported action")}
@@ -123,6 +125,7 @@ func brokerExecute(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent
   if p.Ticket!=i.ticket||p.Symbol!=i.symbol{continue}
   q,e:=c.SubscribeQuote(ctx,i.symbol);if e!=nil||q.Symbol!=i.symbol||!fresh(q.Time,5*time.Second)||!positive(q.Bid)||!positive(q.Ask)||q.Ask<q.Bid{return refused,errors.New("quote unavailable")}
   if ctx.Err()!=nil{return refused,ctx.Err()}
+  if !fresh(i.timestamp,5*time.Minute){return refused,errors.New("instruction expired before submission")}
   if i.action=="CLOSE"{r,e:=c.ClosePosition(ctx,i.ticket,nil,opts);return classify(r,e),nil}
   if i.action=="PARTIAL"{
    // Caller must supply a volume validated against the broker's
