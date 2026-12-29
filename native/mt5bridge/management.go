@@ -30,8 +30,13 @@ func confirmManagement(ctx context.Context,c managementClient,b demoBinding,i tr
   sl,tp:=i.sl,i.tp
   if i.action=="BREAK_EVEN"{sl,tp=before.Entry,before.TP}
   return p.State=="OPEN_CONFIRMED"&&sameLevel(p.SL,sl)&&sameLevel(p.TP,tp)&&sameLevel(p.Volume,before.Volume),nil
- case "CLOSE":
-  for _,p:=range positions{if p.Ticket==i.ticket||p.Comment=="RIKO-"+original[:20]{return false,nil}}
+ case "CLOSE","PARTIAL":
+  if i.action=="CLOSE"{
+   for _,p:=range positions{if p.Ticket==i.ticket||p.Comment=="RIKO-"+original[:20]{return false,nil}}
+  }else{
+   p,e:=findOwnedPosition(positions,original,i.symbol,i.side,i.ticket)
+   if e!=nil||p.State!="OPEN_CONFIRMED"||!sameLevel(p.Volume,before.Volume-i.volume)||!sameLevel(p.SL,before.SL)||!sameLevel(p.TP,before.TP){return false,e}
+  }
   deals,e:=c.Deals(ctx,i.timestamp.Add(-time.Minute),time.Now().Add(time.Minute));if e!=nil{return false,e}
   var total float64
   seen:=map[int64]bool{}
@@ -40,7 +45,9 @@ func confirmManagement(ctx context.Context,c managementClient,b demoBinding,i tr
     seen[d.Ticket]=true;total+=d.Volume
    }
   }
-  return sameLevel(total,before.Volume),nil
+  expected:=before.Volume
+  if i.action=="PARTIAL"{expected=i.volume}
+  return sameLevel(total,expected),nil
  }
  return false,nil
 }
@@ -49,8 +56,8 @@ func(s *executionSession) manage(original string,i tradeIntent)(tradeOutcome,err
  refused:=tradeOutcome{state:"NOT_SENT"}
  validID:=regexp.MustCompile("^[a-f0-9]{64}$")
  if !validID.MatchString(original)||!validID.MatchString(i.sourceID)||original==i.sourceID||i.ticket<=0||!fresh(i.timestamp,5*time.Minute){return refused,errors.New("invalid management identity")}
- // Partial sizing and pending order provenance need additional broker data.
- if i.action!="CLOSE"&&i.action!="MODIFY"&&i.action!="BREAK_EVEN"{return refused,errors.New("management action not qualified")}
+ // Pending order provenance is handled separately.
+ if i.action!="CLOSE"&&i.action!="MODIFY"&&i.action!="BREAK_EVEN"&&i.action!="PARTIAL"{return refused,errors.New("management action not qualified")}
  s.mu.Lock()
  if s.stopped||s.busy||s.seen[i.sourceID]||len(s.seen)>=20000||s.freshManage==nil{s.mu.Unlock();return refused,errors.New("management unavailable")}
  s.seen[i.sourceID]=true;s.busy=true
@@ -63,6 +70,10 @@ func(s *executionSession) manage(original string,i tradeIntent)(tradeOutcome,err
  proof,e:=readOpening(ctx,c,s.binding,original,i.symbol,i.side,i.ticket)
  if e!=nil||proof.State!="OPEN_CONFIRMED"{closeFn();return refused,errors.New("ownership unconfirmed")}
  if !fresh(i.timestamp,5*time.Minute)||ctx.Err()!=nil{closeFn();return refused,errors.New("stopped or expired")}
+ if i.action=="PARTIAL"{
+  spec,ok:=c.(symbolReader)
+  if !ok||!partialSizeAllowed(spec,i.symbol,proof.Volume,i.volume){closeFn();return refused,errors.New("broker volume rules unavailable or invalid partial size")}
+ }
  o,e:=brokerExecute(ctx,c,s.binding,i)
  closeFn()
  if o.state=="SUBMISSION_UNKNOWN"{s.stop();return o,e}
