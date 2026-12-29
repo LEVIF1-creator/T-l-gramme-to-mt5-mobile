@@ -27,6 +27,9 @@ type qualificationEvidence struct {
  MaxLots float64 `json:"max_lots"`
  StepLots float64 `json:"step_lots"`
  PendingOrders int `json:"pending_orders"`
+ PendingSnapshotValid bool `json:"pending_snapshot_valid"`
+ PendingReferenceCount int `json:"pending_reference_count"`
+ PendingReason string `json:"pending_reason"`
  PendingOwnershipAvailable bool `json:"pending_ownership_available"`
  LiveCapability string `json:"live_capability"`
 }
@@ -62,6 +65,17 @@ func QualificationSnapshot(login,investorPassword,server,endpoint,mode,symbol st
   evidence.ContractSize=spec.ContractSize
   evidence.Digits=spec.Digits
   evidence.VolumeRulesReason="Décodage expérimental : comparaison à la référence MT5 requise"
+ }
+ // Independent strict read: do not infer ownership from a count or tag.
+ pending,pendingErr:=c.RikoReadPendingEvidence(ctx)
+ if pendingErr!=nil{
+  evidence.PendingReason=pendingErr.Error()
+ }else{
+  evidence.PendingSnapshotValid=true
+  evidence.PendingOrders=len(pending)
+  for _,o:=range pending{if o.Comment!=""{evidence.PendingReferenceCount++}}
+  evidence.PendingReason="Ordres lisibles ; propriété RIKO non attestée"
+  if len(pending)==0{evidence.PendingReason="Aucun ordre en attente : identité non testable"}
  }
  b,e:=json.Marshal(evidence)
  return string(b),e
