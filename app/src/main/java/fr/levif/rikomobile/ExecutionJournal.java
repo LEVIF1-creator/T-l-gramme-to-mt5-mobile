@@ -23,6 +23,9 @@ final class ExecutionJournal extends SQLiteOpenHelper implements ExecutionDispat
    db.setTransactionSuccessful();return next;
   }finally{db.endTransaction();}
  }
+ boolean hasUnresolved(String account){
+  try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM execution WHERE account=? AND state IN (?,?,?) LIMIT 1",new String[]{account,State.RESERVED.name(),State.SUBMISSION_UNKNOWN.name(),State.ACKNOWLEDGED.name()})){return c.moveToFirst();}
+ }
  /** Called before any future executor starts; outstanding reservations become uncertain. */
  int recoverInterrupted(){ContentValues v=new ContentValues();v.put("state",State.SUBMISSION_UNKNOWN.name());v.put("updated",System.currentTimeMillis());return getWritableDatabase().update("execution",v,"state=?",new String[]{State.RESERVED.name()});}
 }
