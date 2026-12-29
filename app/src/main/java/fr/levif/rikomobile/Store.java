@@ -30,4 +30,13 @@ final class Store {
   OrderDraft draft=new OrderDraft(s,lot,stamp);
   append(c,"SIMULÉ",source,"Signal validé localement — aucun ordre envoyé",draft.display(),key,day);return true;
  }
+ static synchronized boolean acceptManual(Context c,SignalEngine.Signal s,java.math.BigDecimal volume){
+  if(!symbols(c).contains(s.symbol()))return false;
+  long now=System.currentTimeMillis(),day=java.time.LocalDate.now().toEpochDay();
+  String key=SignalEngine.hash("manual|"+s.canonical());
+  if(prefs(c).getStringSet("seen",Collections.emptySet()).contains(key)||daily(c,day)>=prefs(c).getInt("limit",5)||prefs(c).getStringSet("seen",Collections.emptySet()).size()>=20000)return false;
+  OrderDraft draft=new OrderDraft(s,volume,now);
+  append(c,"SIMULÉ","Import manuel","Origine et fraîcheur non vérifiées ; aucun ordre transmis",draft.display(),key,day);return true;
+ }
+
 }
