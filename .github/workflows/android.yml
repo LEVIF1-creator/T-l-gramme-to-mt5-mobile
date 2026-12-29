@@ -21,8 +21,15 @@ jobs:
           cache-disabled: true
       - name: Offline engine tests
         run: bash tests/run.sh
-      - name: Install Android SDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Provision Android command-line tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Verify Android SDK
+        run: |
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify debug APK
