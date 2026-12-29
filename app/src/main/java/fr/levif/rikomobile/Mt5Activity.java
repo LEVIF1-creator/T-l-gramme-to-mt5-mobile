@@ -10,7 +10,7 @@ import java.util.concurrent.*;
 import java.lang.reflect.*;
 
 public final class Mt5Activity extends Activity {
- LinearLayout root; TextView status,result; EditText login,password,server,host; RadioGroup profile; Button refresh,preflight,discover,probe; EditText spread,deviation;
+ LinearLayout root; TextView status,result,qualificationResult; EditText login,password,server,host; RadioGroup profile; Button refresh,preflight,discover,probe,qualification; EditText spread,deviation;
  final ExecutorService worker=Executors.newSingleThreadExecutor();
  boolean closed=false; int generation=0;
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -24,9 +24,11 @@ public final class Mt5Activity extends Activity {
   text("L’annuaire fournit des candidats, pas une autorisation de connexion. Ne saisir un point d’accès qu’après confirmation par le courtier.",13);
   refresh=new Button(this);refresh.setText("Lire le compte et les positions");root.addView(refresh);refresh.setOnClickListener(v->snapshot(profile.getCheckedRadioButtonId()==demo.getId()?"DEMO":"REAL_READ_ONLY"));
   text("Qualification du connecteur (aucune transaction)",18);
-  EditText qualificationSymbol=edit("Instrument exact du courtier, ex. XAUUSD",false);
-  Button qualification=new Button(this);qualification.setText("Vérifier les données du courtier");root.addView(qualification);
+  EditText qualificationSymbol=edit("Instrument Telegram ou exact MT5, ex. XAUUSD",false);
+  qualificationSymbol.setText("XAUUSD");
+  qualification=new Button(this);qualification.setText("Vérifier les données du courtier");root.addView(qualification);
   qualification.setOnClickListener(v->qualify(profile.getCheckedRadioButtonId()==demo.getId()?"DEMO":"REAL_READ_ONLY",qualificationSymbol.getText().toString().strip()));
+  qualificationResult=text("Aucun diagnostic lancé.",15);qualificationResult.setTextIsSelectable(true);
   text("Contrôle du dernier signal Telegram (lecture seule, aucun ordre)",18);
   spread=edit("Spread maximal en unité de prix",false);deviation=edit("Écart maximal au signal en unité de prix",false);
   preflight=new Button(this);preflight.setText("Vérifier le signal avec une cotation MT5");root.addView(preflight);
@@ -49,7 +51,7 @@ public final class Mt5Activity extends Activity {
  }
  TextView text(String s,int size){TextView v=new TextView(this);v.setTextSize(size);v.setText(s);root.addView(v);return v;}
  EditText edit(String hint,boolean secret){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);if(secret)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);root.addView(e);return e;}
- void clear(){ShadowSession.get(this).stop();generation++;login.setText("");password.setText("");server.setText("");host.setText("");result.setText("");status.setText("Déconnecté");busy(false);}
+ void clear(){ShadowSession.get(this).stop();generation++;login.setText("");password.setText("");server.setText("");host.setText("");result.setText("");if(qualificationResult!=null)qualificationResult.setText("Aucun diagnostic lancé.");status.setText("Déconnecté");busy(false);}
  void snapshot(String mode){String l=login.getText().toString().strip(),p=password.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty()){status.setText("Tous les champs sont requis");return;}
   final int attempt=++generation;password.setText("");result.setText("");busy(true);status.setText("Vérification du serveur et lecture...");
   worker.submit(()->{try{
@@ -71,8 +73,9 @@ public final class Mt5Activity extends Activity {
   final int attempt=++generation;password.setText("");result.setText("");refresh.setEnabled(false);preflight.setEnabled(false);status.setText("Lecture d’une cotation MT5...");
   worker.submit(()->{try{
    Class<?> bridge=Class.forName("fr.levif.mt5bridge.Mt5bridge");Method m=bridge.getMethod("quoteSnapshot",String.class,String.class,String.class,String.class,String.class,String.class);
-   JSONObject q=new JSONObject((String)m.invoke(null,l,p,s,h,mode,draft.signal().symbol()));
-   long now=System.currentTimeMillis();if(!q.optBoolean("read_only")||!mode.equals(q.optString("profile"))||!draft.signal().symbol().equals(q.optString("symbol"))||!SignalEngine.fresh(now,q.optLong("received_at"),5000))throw new IllegalStateException();
+   String brokerSymbol=BrokerSymbols.resolve(s,draft.signal().symbol());
+   JSONObject q=new JSONObject((String)m.invoke(null,l,p,s,h,mode,brokerSymbol));
+   long now=System.currentTimeMillis();if(!q.optBoolean("read_only")||!mode.equals(q.optString("profile"))||!brokerSymbol.equals(q.optString("symbol"))||!SignalEngine.fresh(now,q.optLong("received_at"),5000))throw new IllegalStateException();
    var bid=new java.math.BigDecimal(q.getString("bid"));var ask=new java.math.BigDecimal(q.getString("ask"));
    var check=draft.assess(bid,ask,maxSpread,maxDeviation,now);
    finishAttempt(attempt,check.eligible()?"Contrôles locaux réussis — aucun ordre":"Signal refusé — aucun ordre",draft.display()+"\nBid : "+bid+"\nAsk : "+ask+"\n"+check.reason()+"\nNature du compte non attestée par le courtier.");
@@ -80,20 +83,23 @@ public final class Mt5Activity extends Activity {
  }
  void qualify(String mode,String symbol){
   String l=login.getText().toString().strip(),p=password.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();
-  if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty()||symbol.isEmpty()){status.setText("Compte investisseur, serveur, hôte et instrument requis");return;}
+  if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty()||symbol.isEmpty()){qualificationResult.setText("Renseigner compte, mot de passe investisseur, serveur, hôte et instrument.");return;}
+  final String brokerSymbol;
+  try{brokerSymbol=BrokerSymbols.resolve(s,symbol);}catch(IllegalArgumentException e){qualificationResult.setText("Instrument invalide.");return;}
   final int attempt=++generation;password.setText("");result.setText("");busy(true);
-  status.setText("Qualification en lecture seule...");
+  status.setText("Qualification en lecture seule...");qualificationResult.setText("Lecture de "+brokerSymbol+" en cours…");
   worker.submit(()->{try{
    Class<?> bridge=Class.forName("fr.levif.mt5bridge.Mt5bridge");
    Method m=bridge.getMethod("qualificationSnapshot",String.class,String.class,String.class,String.class,String.class,String.class);
-   JSONObject q=new JSONObject((String)m.invoke(null,l,p,s,h,mode,symbol));
-   String report="Identité du compte : "+q.optBoolean("account_identity")+"\nGroupe renseigné : "+q.optBoolean("group_available")+"\nCotation : "+q.optBoolean("quote_available")+"\nRègles de volume disponibles : "+q.optBoolean("volume_rules_available");
+   JSONObject q=new JSONObject((String)m.invoke(null,l,p,s,h,mode,brokerSymbol));
+   String report="Instrument : "+symbol+" → "+brokerSymbol+"\nIdentité du compte : "+q.optBoolean("account_identity")+"\nGroupe renseigné : "+q.optBoolean("group_available")+"\nCotation : "+q.optBoolean("quote_available")+"\nRègles de volume disponibles : "+q.optBoolean("volume_rules_available");
    if(q.optBoolean("volume_rules_available"))report+="\nMinimum : "+q.optString("min_lots")+"\nMaximum : "+q.optString("max_lots")+"\nPas : "+q.optString("step_lots");
    report+="\nOrdres en attente : "+q.optInt("pending_orders")+"\nIdentification des ordres en attente : "+q.optBoolean("pending_ownership_available")+"\nExécution : "+q.optString("live_capability")+"\nAucun ordre transmis. Ce diagnostic ne confirme pas les droits de trading.";
-   finishAttempt(attempt,"Qualification terminée",report);
-  }catch(Exception|LinkageError e){finishAttempt(attempt,"Qualification indisponible","Aucun ordre transmis.");}});
+   finishQualification(attempt,"Qualification terminée",report);
+  }catch(Exception|LinkageError e){finishQualification(attempt,"Qualification indisponible","Connexion ou données indisponibles. Aucun ordre transmis.");}});
  }
- void busy(boolean b){refresh.setEnabled(!b);preflight.setEnabled(!b);discover.setEnabled(!b);probe.setEnabled(!b);}
+ void finishQualification(int n,String s,String r){runOnUiThread(()->{if(!closed&&n==generation){status.setText(s);qualificationResult.setText(r);busy(false);}});}
+ void busy(boolean b){if(qualification!=null)qualification.setEnabled(!b);refresh.setEnabled(!b);preflight.setEnabled(!b);discover.setEnabled(!b);probe.setEnabled(!b);}
  void diagnostic(boolean lookup){
   final String value=(lookup?server:host).getText().toString().strip();
   if(value.isEmpty()){status.setText(lookup?"Saisir le nom exact du serveur":"Saisir un hôte:port confirmé");return;}
