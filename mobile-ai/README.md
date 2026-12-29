@@ -7,3 +7,6 @@ Use a local pseudonym, not a login. side is the original position direction; tim
 Automatic journal/history export and on-device AI integration are future work. Never use these descriptive reports to automatically block or open positions.
 
 Guardian: run `python mobile-ai/guardian.py selftest` or `python mobile-ai/guardian.py report <exported references JSON>`. Optional user-selected alert thresholds: `--currency USD --daily-loss <amount> --decline <amount> --streak <count>`. No thresholds enabled by default. This is retrospective analysis of matched positions, not an equity drawdown calculation, live account monitor, or an automated stop. No data never means safe. No trading actions are available.
+
+
+Adaptive: `python mobile-ai/adaptive.py selftest` or `python mobile-ai/adaptive.py report <exported references JSON>`. Fixed chronological training/holdout split, with training outcomes closed before holdout begins. Compare one historical exclusion hypothesis selected on training only. Minimum 60 training and 30 test positions, with group minima. These are engineering minima, not evidence of profitability. No automatic application, prospective validation, market replay or orders.

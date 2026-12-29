@@ -65,7 +65,7 @@ def reconcile(db,refs):
             if any(not Decimal(str(d[k])).is_finite() for d in deals for k in ("profit","commission","swap","volume")):
                 counts["INVALID_AMOUNTS"]+=1; continue
             net=sum((Decimal(str(d[k])) for d in deals for k in ("profit","commission","swap")),Decimal(0))
-            result.append({"source":r["source"],"account":r["account"],"currency":next(iter(currencies)),"symbol":r["symbol"],"side":r["side"],"opened_at":op["time"],"closed_at":max((d["time"] for d in closes),key=lambda s:datetime.fromisoformat(s).timestamp()),"volume":str(volume),"entry_delay_seconds":delay,"closing_deals":len(closes),"recorded_result_excluding_unavailable_fees":str(net),"status":"MATCHED_CLOSED_CANDIDATE"})
+            result.append({"source":r["source"],"account":r["account"],"currency":next(iter(currencies)),"symbol":r["symbol"],"side":r["side"],"opened_at":op["time"],"closed_at":max((d["time"] for d in closes),key=lambda s:datetime.fromisoformat(s).timestamp()),"volume":str(volume),"signal_received_ms":r["received"],"entry_delay_seconds":delay,"closing_deals":len(closes),"recorded_result_excluding_unavailable_fees":str(net),"status":"MATCHED_CLOSED_CANDIDATE"})
             counts["MATCHED_CLOSED_CANDIDATE"]+=1
         except (ValueError,TypeError,KeyError,ArithmeticError,OverflowError):
             counts["INVALID_RECORD"]+=1
