@@ -65,6 +65,7 @@ final class CandidateExecutionSession {
       }else if(evidence.sl().signum()<=0||evidence.tp().signum()<=0)safe=false;
      }catch(Exception|LinkageError ex){safe=false;}
     }
+    if(!auditPendingOrders(j,key,token,epoch))safe=false;
     final boolean resumeSafe=safe;
     main.post(()->{
      if(epoch!=generation)return;
@@ -225,12 +226,47 @@ final class CandidateExecutionSession {
    }catch(Exception|LinkageError e){stop();Store.log(app,"ARRÊT MT5","MT5","Erreur de gestion ; vérifier le terminal.","");}
   });}catch(RuntimeException e){stop();Store.log(app,"ARRÊT MT5","MT5","File de gestion saturée.","");}
  }
+ /** Reconcile persisted pending orders without sending, replacing, or cancelling any order. */
+ private boolean auditPendingOrders(ExecutionJournal db,String key,String token,long epoch)throws Exception{
+  var rows=db.pendingContexts(key);
+  if(rows.size()>5)return false;
+  boolean safe=true;
+  for(var source:rows){
+   if(epoch!=generation)return false;
+   var entry=db.entry(source.id(),key);
+   var baseline=db.editBaseline(source.id());
+   var expected=PendingJournalPolicy.expected(baseline==null?null:baseline.canonical(),entry.volume());
+   if(expected==null||!source.side().equals(expected.side())){safe=false;continue;}
+   long ticket=Long.parseLong(entry.brokerTicket());
+   JSONObject proof=new JSONObject((String)bridge().getMethod("reconcilePending",String.class,String.class,String.class,String.class,String.class,long.class,double.class,double.class,double.class,double.class)
+     .invoke(null,token,source.id(),source.symbol(),source.side(),expected.kind(),ticket,expected.entry().doubleValue(),expected.volume().doubleValue(),expected.sl().doubleValue(),expected.tp().doubleValue()));
+   if(epoch!=generation)return false;
+   String observation=proof.optString("state");
+   if("PENDING_PROTECTED".equals(observation)&&proof.optLong("ticket")==ticket){
+    var event=PendingJournalPolicy.transition(entry,ticket,observation);
+    if(event!=null)db.advance(entry.id(),key,event,entry.brokerTicket());
+    continue;
+   }
+   JSONObject terminal=new JSONObject((String)bridge().getMethod("reconcilePendingTerminal",String.class,String.class,String.class,String.class,String.class,long.class,double.class,double.class,long.class)
+     .invoke(null,token,source.id(),source.symbol(),source.side(),expected.kind(),ticket,expected.entry().doubleValue(),expected.volume().doubleValue(),source.received()));
+   if(epoch!=generation)return false;
+   observation=terminal.optString("state");
+   var event=PendingJournalPolicy.transition(entry,terminal.optLong("ticket"),observation);
+   if(event!=null){
+    db.advance(entry.id(),key,event,entry.brokerTicket());
+    Store.log(app,"ORDRE DIFFÉRÉ — "+observation,"MT5","Ticket "+ticket+" ; preuve historique.","");
+    if(event==ExecutionLifecycle.Evidence.BROKER_FILLED_HISTORY)safe=false;
+   }else safe=false;
+  }
+  return safe;
+ }
  private final java.util.concurrent.atomic.AtomicBoolean auditPending=new java.util.concurrent.atomic.AtomicBoolean();
  void auditPositions(){
   var d=dispatcher;String key=account,token=sessionToken;long epoch=generation;
   if(d==null||key==null||token==null||worker.getActiveCount()!=0||!worker.getQueue().isEmpty()||!auditPending.compareAndSet(false,true))return;
   try{worker.execute(()->{
    try(ExecutionJournal db=new ExecutionJournal(app)){
+    if(!auditPendingOrders(db,key,token,epoch)&&epoch==generation&&dispatcher==d){d.stop();state="OUVERTURES BLOQUÉES — ORDRE DIFFÉRÉ NON RÉCONCILIÉ";alert("ORDRE DIFFÉRÉ NON RÉCONCILIÉ","Vérifier le ticket dans MT5. Aucun renvoi automatique.");return;}
     var rows=db.openContexts(key);
     if(rows.size()>5){if(epoch==generation&&dispatcher==d){d.stop();state="OUVERTURES BLOQUÉES — AUDIT INCOMPLET";alert("AUDIT INCOMPLET","Plus de cinq positions journalisées ; vérifier MT5.");}return;}
     for(var source:rows){
