@@ -228,6 +228,10 @@ final class CandidateExecutionSession {
     var entry=db.entry(source.id(),key);
     var current=dispatcher;
     if(current==null||epoch!=generation)return;
+    if(decision.command()!=null&&decision.command().kind()==SignalCommand.Kind.CANCEL){
+     cancelPending(db,key,token,epoch,chat,message,stamp,source,entry);
+     return;
+    }
     if(!current.acceptsOpenings()&&entry.state()!=ExecutionLifecycle.State.OPEN){Store.log(app,"GESTION REFUSÉE","MT5","Ouverture non confirmée avant incident ; vérifier MT5 manuellement.","");return;}
     var proof=reconcile(token,source,entry);
     var fraction=PartialPolicy.fraction(Store.prefs(app).getString("partial_percent",""));
@@ -243,6 +247,32 @@ final class CandidateExecutionSession {
   });}catch(RuntimeException e){stop();Store.log(app,"ARRÊT MT5","MT5","File de gestion saturée.","");}
  }
  /** Reconcile persisted pending orders without sending, replacing, or cancelling any order. */
+ private void cancelPending(ExecutionJournal db,String key,String token,long epoch,long chat,long message,long stamp,ExecutionJournal.OpeningContext source,ExecutionLifecycle.Entry entry)throws Exception{
+  if(entry.state()!=ExecutionLifecycle.State.PENDING&&entry.state()!=ExecutionLifecycle.State.ACKNOWLEDGED){Store.log(app,"ANNULATION REFUSÉE","MT5","Ordre en attente non identifié ; aucune clôture de position.","");return;}
+  var baseline=db.editBaseline(source.id());
+  var spec=PendingJournalPolicy.expected(baseline==null?null:baseline.canonical(),entry.volume());
+  if(spec==null||!source.side().equals(spec.side())){Store.log(app,"ANNULATION REFUSÉE","MT5","Signal différé d'origine indisponible.","");return;}
+  long ticket=Long.parseLong(entry.brokerTicket());
+  var plan=new ManagementPlan.Plan("CANCEL",ticket,source.symbol(),null,null,null,"Annulation explicite du signal lié");
+  if(!db.recordManagement(key,chat,message,source,plan))return;
+  var result=ManagementDispatch.dispatch(db,key,chat,message,source.message(),stamp,plan,entry.volume(),()->epoch==generation&&dispatcher!=null,id->{
+   JSONObject request=new JSONObject().put("action","CANCEL").put("source_id",id).put("symbol",source.symbol()).put("side",source.side()).put("kind",spec.kind()).put("ticket",ticket).put("entry",spec.entry()).put("volume",spec.volume()).put("timestamp",stamp).put("original_timestamp",source.received());
+   JSONObject r=new JSONObject((String)bridge().getMethod("cancelPendingExecution",String.class,String.class,String.class).invoke(null,token,source.id(),request.toString()));
+   var state=switch(r.optString("state")){
+    case "MANAGEMENT_CONFIRMED" -> ManagementDispatch.Result.MANAGEMENT_CONFIRMED;
+    case "NOT_SENT" -> ManagementDispatch.Result.NOT_SENT;
+    case "REJECTED" -> ManagementDispatch.Result.REJECTED;
+    default -> ManagementDispatch.Result.SUBMISSION_UNKNOWN;
+   };
+   return new ManagementDispatch.Receipt(state,r.optString("ticket",""));
+  });
+  if(result==ManagementDispatch.Result.MANAGEMENT_CONFIRMED){
+   db.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_CANCEL,entry.brokerTicket());
+   Store.log(app,"ANNULATION CONFIRMÉE","MT5","Ordre "+ticket+" annulé, preuve historique concordante.","");
+  }else if(result==ManagementDispatch.Result.SUBMISSION_UNKNOWN){
+   stop();alert("ANNULATION INCERTAINE","L'ordre peut être toujours actif ou exécuté. Vérifier MT5 ; aucun renvoi.");
+  }else Store.log(app,"ANNULATION "+result,"MT5","Aucune clôture de position déduite.","");
+ }
  private boolean auditPendingOrders(ExecutionJournal db,String key,String token,long epoch)throws Exception{
   var rows=db.pendingContexts(key);
   if(rows.size()>5)return false;
