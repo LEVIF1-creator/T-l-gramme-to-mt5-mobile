@@ -59,6 +59,13 @@ final class ExecutionJournal extends SQLiteOpenHelper implements ExecutionDispat
   }
   return out;
  }
+ java.util.List<OpeningContext> openContexts(String account){
+  var out=new java.util.ArrayList<OpeningContext>();
+  try(Cursor c=getReadableDatabase().rawQuery("SELECT o.id,o.chat,o.message,o.symbol,o.side,o.received FROM opening_context o JOIN execution e ON e.id=o.id AND e.account=o.account WHERE o.account=? AND e.state='OPEN' ORDER BY o.received LIMIT 6",new String[]{account})){
+   while(c.moveToNext())out.add(new OpeningContext(c.getString(0),account,c.getLong(1),c.getLong(2),c.getString(3),c.getString(4),c.getLong(5)));
+  }
+  return out;
+ }
  boolean hasUnresolved(String account){
   try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM execution WHERE account=? AND state IN (?,?,?) LIMIT 1",new String[]{account,State.RESERVED.name(),State.SUBMISSION_UNKNOWN.name(),State.ACKNOWLEDGED.name()})){return c.moveToFirst();}
  }

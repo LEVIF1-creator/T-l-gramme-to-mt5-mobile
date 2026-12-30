@@ -161,6 +161,29 @@ final class CandidateExecutionSession {
    }catch(Exception|LinkageError e){stop();Store.log(app,"ARRÊT MT5","MT5","Erreur de gestion ; vérifier le terminal.","");}
   });}catch(RuntimeException e){stop();Store.log(app,"ARRÊT MT5","MT5","File de gestion saturée.","");}
  }
+ private final java.util.concurrent.atomic.AtomicBoolean auditPending=new java.util.concurrent.atomic.AtomicBoolean();
+ void auditPositions(){
+  var d=dispatcher;String key=account,token=sessionToken;long epoch=generation;
+  if(d==null||key==null||token==null||worker.getActiveCount()!=0||!worker.getQueue().isEmpty()||!auditPending.compareAndSet(false,true))return;
+  try{worker.execute(()->{
+   try(ExecutionJournal db=new ExecutionJournal(app)){
+    var rows=db.openContexts(key);
+    if(rows.size()>5){if(epoch==generation&&dispatcher==d){d.stop();state="OUVERTURES BLOQUÉES — AUDIT INCOMPLET";alert("AUDIT INCOMPLET","Plus de cinq positions journalisées ; vérifier MT5.");}return;}
+    for(var source:rows){
+     if(epoch!=generation||dispatcher!=d||!worker.getQueue().isEmpty())return;
+     var proof=reconcile(token,source,db.entry(source.id(),key));
+     if(epoch!=generation||dispatcher!=d)return;
+     if(proof==null){Store.log(app,"AUDIT NON CONCLUANT","MT5","Position absente ou non confirmée ; une clôture normale est possible.","");continue;}
+     if(proof.sl().signum()<=0||proof.tp().signum()<=0){
+      d.stop();state="OUVERTURES BLOQUÉES — PROTECTION ABSENTE";
+      alert("PROTECTION ABSENTE","Position RIKO identifiée sans SL ou TP ; vérifier MT5.");
+      return;
+     }
+    }
+   }catch(Exception|LinkageError e){if(epoch==generation&&dispatcher==d)Store.log(app,"AUDIT INDISPONIBLE","MT5","Lecture courtier non concluante.","");}
+   finally{auditPending.set(false);}
+  });}catch(RuntimeException e){auditPending.set(false);}
+ }
  private void alert(String title,String message){
   Store.log(app,title,"MT5",message,"");
   main.post(()->{

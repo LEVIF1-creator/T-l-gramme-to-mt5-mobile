@@ -11,7 +11,9 @@ public final class MonitorService extends Service {
  private final java.util.concurrent.ScheduledExecutorService health=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
  @Override public void onCreate(){super.onCreate();health.scheduleWithFixedDelay(this::checkAnalytics,30,120,java.util.concurrent.TimeUnit.SECONDS);}
  private void checkAnalytics(){
-  if(!running||analyticsKey.isEmpty())return;
+  if(!running)return;
+  CandidateExecutionSession.get(this).auditPositions();
+  if(analyticsKey.isEmpty())return;
   String message;
   try(ExecutionJournal db=new ExecutionJournal(getApplicationContext())){
    org.json.JSONObject refs=new org.json.JSONObject();refs.put("schema","RIKO_OPENING_REFERENCES_V1");refs.put("rows",db.confirmedOpeningReferences());
