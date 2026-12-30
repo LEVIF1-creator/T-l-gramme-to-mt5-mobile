@@ -10,14 +10,30 @@ import static fr.levif.rikomobile.ExecutionLifecycle.*;
 
 /** Durable isolated order journal. Currently not connected to any broker sender. */
 final class ExecutionJournal extends SQLiteOpenHelper implements ExecutionDispatcher.Journal {
- ExecutionJournal(Context app){super(app.getApplicationContext(),"execution_journal.db",null,3);}
- @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE execution (id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, state TEXT NOT NULL, ticket TEXT NOT NULL, volume TEXT NOT NULL, updated INTEGER NOT NULL)");createOpeningContext(db);createManagementContext(db);}
+ ExecutionJournal(Context app){super(app.getApplicationContext(),"execution_journal.db",null,4);}
+ @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE execution (id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, state TEXT NOT NULL, ticket TEXT NOT NULL, volume TEXT NOT NULL, updated INTEGER NOT NULL)");createOpeningContext(db);createManagementContext(db);createEditContext(db);}
  private void createOpeningContext(SQLiteDatabase db){db.execSQL("CREATE TABLE opening_context (id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, chat INTEGER NOT NULL, message INTEGER NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL, received INTEGER NOT NULL, UNIQUE(account,chat,message))");}
  private void createManagementContext(SQLiteDatabase db){db.execSQL("CREATE TABLE management_context (id TEXT PRIMARY KEY NOT NULL, account TEXT NOT NULL, opening_id TEXT NOT NULL, chat INTEGER NOT NULL, message INTEGER NOT NULL, target_ticket TEXT NOT NULL, action TEXT NOT NULL)");}
- @Override public void onUpgrade(SQLiteDatabase db,int from,int to){if(to==3&&(from==1||from==2)){if(from==1)createOpeningContext(db);createManagementContext(db);return;}throw new IllegalStateException("Unsupported journal migration");}
+ private void createEditContext(SQLiteDatabase db){db.execSQL("CREATE TABLE opening_edit (id TEXT PRIMARY KEY NOT NULL, canonical TEXT NOT NULL, revision INTEGER NOT NULL)");}
+ @Override public void onUpgrade(SQLiteDatabase db,int from,int to){if(to==4&&from>=1&&from<=3){if(from==1)createOpeningContext(db);if(from<=2)createManagementContext(db);createEditContext(db);return;}throw new IllegalStateException("Unsupported journal migration");}
+ record EditBaseline(String canonical,long revision){}
+ EditBaseline editBaseline(String id){
+  try(Cursor c=getReadableDatabase().query("opening_edit",new String[]{"canonical","revision"},"id=?",new String[]{id},null,null,null)){
+   return c.moveToFirst()?new EditBaseline(c.getString(0),c.getLong(1)):null;
+  }
+ }
+ boolean claimEdit(String id,EditBaseline old,EditedSignal.Change change,long revision){
+  if(old==null||change==null||revision<=old.revision())return false;
+  ContentValues v=new ContentValues();v.put("canonical",change.canonical());v.put("revision",revision);
+  return getWritableDatabase().update("opening_edit",v,"id=? AND revision=? AND canonical=?",new String[]{id,Long.toString(old.revision()),old.canonical()})==1;
+ }
  boolean recordManagement(String account,long chat,long message,OpeningContext opening,ManagementPlan.Plan plan){
   if(!account.equals(opening.account())||chat!=opening.chat())throw new IllegalArgumentException("Management context mismatch");
-  ContentValues v=new ContentValues();v.put("id",SignalEngine.hash(account+"|"+chat+"|"+message));v.put("account",account);v.put("opening_id",opening.id());v.put("chat",chat);v.put("message",message);v.put("target_ticket",Long.toString(plan.ticket()));v.put("action",plan.action());
+  return recordManagementId(SignalEngine.hash(account+"|"+chat+"|"+message),account,chat,message,opening,plan);
+ }
+ boolean recordManagementId(String id,String account,long chat,long message,OpeningContext opening,ManagementPlan.Plan plan){
+  if(!account.equals(opening.account())||chat!=opening.chat())throw new IllegalArgumentException("Management context mismatch");
+  ContentValues v=new ContentValues();v.put("id",id);v.put("account",account);v.put("opening_id",opening.id());v.put("chat",chat);v.put("message",message);v.put("target_ticket",Long.toString(plan.ticket()));v.put("action",plan.action());
   return getWritableDatabase().insertWithOnConflict("management_context",null,v,SQLiteDatabase.CONFLICT_IGNORE)!=-1;
  }
  record OpeningContext(String id,String account,long chat,long message,String symbol,String side,long received){}
@@ -28,6 +44,9 @@ final class ExecutionJournal extends SQLiteOpenHelper implements ExecutionDispat
   if(getWritableDatabase().insertWithOnConflict("opening_context",null,v,SQLiteDatabase.CONFLICT_IGNORE)==-1){
    OpeningContext old=opening(account,chat,message);
    if(old==null||!old.id().equals(e.id())||!old.symbol().equals(brokerSymbol)||!old.side().equals(draft.signal().side()))throw new IllegalStateException("Opening context conflict");
+  }else{
+   ContentValues baseline=new ContentValues();baseline.put("id",e.id());baseline.put("canonical",draft.signal().canonical());baseline.put("revision",draft.receivedAt());
+   getWritableDatabase().insertOrThrow("opening_edit",null,baseline);
   }
  }
  OpeningContext opening(String account,long chat,long message){

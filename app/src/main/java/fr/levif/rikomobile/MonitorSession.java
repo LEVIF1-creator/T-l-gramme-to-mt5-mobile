@@ -33,9 +33,12 @@ final class MonitorSession {
     status=label;
     Store.log(app,"ÉTAT CONNEXION","Telegram",label+" — contrôle de fraîcheur conservé","");
    });}
-   public void edited(long chat,long message){main.post(()->{
-    if(!active()||!Store.sourceAllowed(app,Long.toString(chat)))return;
-    Store.log(app,"MESSAGE MODIFIÉ — À VÉRIFIER",Long.toString(chat),"Message "+message+" modifié. Aucun nouvel ordre automatique.","");
+   public void edited(long chat,long message,long originalDate,long revision,String raw){main.post(()->{
+    if(!active()||!Store.sourceAllowed(app,Long.toString(chat))||revision<armedAt||!SignalEngine.fresh(System.currentTimeMillis(),revision,OrderDraft.TTL_MS))return;
+    var parsed=ChannelFilter.classify(chat,message,0,0,raw,Store.symbols(app));
+    if(parsed.kind()==ChannelFilter.Kind.OPEN&&CandidateExecutionSession.get(app).active()){
+     CandidateExecutionSession.get(app).onEdited(chat,message,originalDate,revision,parsed.command().opening());
+    }else Store.log(app,"MESSAGE MODIFIÉ — À VÉRIFIER",Long.toString(chat),"Message "+message+" modifié. Aucun nouvel ordre.","");
    });}
    public void signal(long chat,long message,long date,long replyChat,long replyMessage,String raw){main.post(()->receive(chat,message,date,replyChat,replyMessage,raw));}
   });

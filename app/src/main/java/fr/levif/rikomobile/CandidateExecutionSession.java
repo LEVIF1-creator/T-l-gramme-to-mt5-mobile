@@ -153,6 +153,52 @@ final class CandidateExecutionSession {
   if((!"OPEN_CONFIRMED".equals(r.optString("state"))&&!"OWNED_UNPROTECTED".equals(r.optString("state")))||r.optLong("ticket")!=ticket||!source.symbol().equals(r.optString("symbol"))||!source.side().equals(r.optString("side")))return null;
   return new ManagementPlan.Evidence(ticket,source.symbol(),source.side(),new java.math.BigDecimal(r.getString("entry")),new java.math.BigDecimal(r.getString("volume")),new java.math.BigDecimal(r.getString("sl")),new java.math.BigDecimal(r.getString("tp")),true,new java.math.BigDecimal(r.optString("min_volume","0")),new java.math.BigDecimal(r.optString("volume_step","0")));
  }
+ private ManagementDispatch.Receipt sendManagement(String token,ExecutionJournal.OpeningContext source,ManagementPlan.Plan plan,long stamp,String id)throws Exception{
+
+     JSONObject p=new JSONObject();
+     p.put("action",plan.action());p.put("side",source.side());p.put("symbol",source.symbol());p.put("source_id",id);p.put("ticket",plan.ticket());p.put("timestamp",stamp);
+     if(plan.volume()!=null)p.put("volume",plan.volume());if(plan.sl()!=null)p.put("sl",plan.sl());if(plan.tp()!=null)p.put("tp",plan.tp());
+     JSONObject response=new JSONObject((String)bridge().getMethod("manageExecution",String.class,String.class,String.class).invoke(null,token,source.id(),p.toString()));
+     var r=switch(response.optString("state")){
+      case "MANAGEMENT_CONFIRMED" -> ManagementDispatch.Result.MANAGEMENT_CONFIRMED;
+      case "NOT_SENT" -> ManagementDispatch.Result.NOT_SENT;
+      case "REJECTED" -> ManagementDispatch.Result.REJECTED;
+      default -> ManagementDispatch.Result.SUBMISSION_UNKNOWN;
+     };
+     return new ManagementDispatch.Receipt(r,response.optString("ticket",""));
+    
+ }
+ void onEdited(long chat,long message,long originalDate,long revision,SignalEngine.Signal updated){
+  String key=account,token=sessionToken;long epoch=generation;
+  if(dispatcher==null||key==null||token==null||revision<armedAt)return;
+  try{worker.submit(()->{
+   try(ExecutionJournal db=new ExecutionJournal(app)){
+    if(epoch!=generation||!SignalEngine.fresh(System.currentTimeMillis(),revision,OrderDraft.TTL_MS))return;
+    var source=db.opening(key,chat,message);
+    if(source==null||source.received()!=originalDate){Store.log(app,"ÉDITION NON ASSOCIÉE","MT5","Signal original non retrouvé ; aucun ordre.","");return;}
+    var entry=db.entry(source.id(),key);
+    if(entry.state()!=ExecutionLifecycle.State.OPEN)return;
+    var old=db.editBaseline(source.id());
+    if(old==null){Store.log(app,"ÉDITION À VÉRIFIER","MT5","Ancienne position sans référence de contenu.","");return;}
+    if(revision<=old.revision())return;
+    var change=EditedSignal.compare(old.canonical(),updated);
+    if(change==null){Store.log(app,"ÉDITION REFUSÉE","MT5","Changement de symbole, sens, type ou entrée ; vérifier manuellement.","");return;}
+    if(change.sl()==null&&change.tp()==null)return;
+    if(!source.symbol().equals(BrokerSymbols.resolve(boundServer,updated.symbol())))return;
+    var proof=reconcile(token,source,entry);
+    if(epoch!=generation||proof==null){Store.log(app,"ÉDITION REFUSÉE","MT5","Position non confirmée.","");return;}
+    var sl=change.sl()==null?proof.sl():change.sl();var tp=change.tp()==null?proof.tp():change.tp();
+    if(sl.signum()<=0||tp.signum()<=0)return;
+    var plan=new ManagementPlan.Plan("MODIFY",proof.ticket(),source.symbol(),null,sl,tp,"Protection modifiée explicitement");
+    String id=EditedSignal.id(key,chat,message,revision);
+    if(!db.claimEdit(source.id(),old,change,revision))return;
+    if(!db.recordManagementId(id,key,chat,message,source,plan))return;
+    var result=ManagementDispatch.dispatchRevision(db,key,chat,message,revision,plan,proof.volume(),()->epoch==generation&&dispatcher!=null,i->sendManagement(token,source,plan,revision,i));
+    Store.log(app,"ÉDITION "+result,"MT5","Modification SL/TP sur ticket identifié ; aucune nouvelle ouverture.","");
+    if(result!=ManagementDispatch.Result.MANAGEMENT_CONFIRMED&&result!=ManagementDispatch.Result.DUPLICATE){stop();alert("ÉDITION NON CONFIRMÉE","Protection modifiée dans Telegram mais non confirmée chez le courtier ; vérifier MT5.");}
+   }catch(Exception|LinkageError e){stop();alert("ÉDITION INTERROMPUE","Vérifier les protections MT5 ; aucun renvoi automatique.");}
+  });}catch(RuntimeException e){stop();alert("ÉDITION INTERROMPUE","File saturée ; vérifier MT5.");}
+ }
  void onManagement(long chat,long message,long stamp,ChannelFilter.Decision decision){
   String key=account,token=sessionToken;
   if(dispatcher==null||key==null||token==null||decision.target()<=0||stamp<armedAt)return;
@@ -172,19 +218,7 @@ final class CandidateExecutionSession {
     if(epoch!=generation)return;
     if(!plan.allowed()){main.post(()->Store.log(app,"GESTION REFUSÉE","MT5",plan.reason(),""));return;}
     if(!db.recordManagement(key,chat,message,source,plan))return;
-    var result=ManagementDispatch.dispatch(db,key,chat,message,decision.target(),stamp,plan,proof.volume(),()->epoch==generation&&dispatcher!=null,id->{
-     JSONObject p=new JSONObject();
-     p.put("action",plan.action());p.put("side",source.side());p.put("symbol",source.symbol());p.put("source_id",id);p.put("ticket",plan.ticket());p.put("timestamp",stamp);
-     if(plan.volume()!=null)p.put("volume",plan.volume());if(plan.sl()!=null)p.put("sl",plan.sl());if(plan.tp()!=null)p.put("tp",plan.tp());
-     JSONObject response=new JSONObject((String)bridge().getMethod("manageExecution",String.class,String.class,String.class).invoke(null,token,source.id(),p.toString()));
-     var r=switch(response.optString("state")){
-      case "MANAGEMENT_CONFIRMED" -> ManagementDispatch.Result.MANAGEMENT_CONFIRMED;
-      case "NOT_SENT" -> ManagementDispatch.Result.NOT_SENT;
-      case "REJECTED" -> ManagementDispatch.Result.REJECTED;
-      default -> ManagementDispatch.Result.SUBMISSION_UNKNOWN;
-     };
-     return new ManagementDispatch.Receipt(r,response.optString("ticket",""));
-    });
+    var result=ManagementDispatch.dispatch(db,key,chat,message,decision.target(),stamp,plan,proof.volume(),()->epoch==generation&&dispatcher!=null,id->sendManagement(token,source,plan,stamp,id));
     if(result==ManagementDispatch.Result.MANAGEMENT_CONFIRMED&&plan.action().equals("CLOSE"))db.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_CLOSED,entry.brokerTicket());
     if(result==ManagementDispatch.Result.SUBMISSION_UNKNOWN){stop();alert("GESTION INCERTAINE","Modification ou clôture non confirmée ; vérifier MT5 immédiatement.");}
     main.post(()->Store.log(app,"GESTION "+result,"MT5",plan.action()+" — résultat de réconciliation",""));

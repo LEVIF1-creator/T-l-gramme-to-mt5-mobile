@@ -19,7 +19,7 @@ import javax.crypto.spec.GCMParameterSpec;
  * All authentication inputs are supplied locally. No credentials in the event journal.
  */
 final class TdGateway {
- interface Events { void status(String text); void auth(String state); void chats(String text); void connection(String state); void edited(long chatId,long messageId); void signal(long chatId,long messageId,long dateMs,long replyChatId,long replyMessageId,String text); }
+ interface Events { void status(String text); void auth(String state); void chats(String text); void connection(String state); void edited(long chatId,long messageId,long originalDate,long revision,String text); void signal(long chatId,long messageId,long dateMs,long replyChatId,long replyMessageId,String text); }
  private final Context app;
  private final Events events;
  private volatile int client;
@@ -60,10 +60,19 @@ final class TdGateway {
  private void dispatch(JSONObject o) throws Exception {
   String t=o.optString("@type");
   if(t.equals("updateConnectionState")){JSONObject state=o.optJSONObject("state");if(state!=null)events.connection(state.optString("@type"));return;}
-  if(t.equals("updateMessageContent")&&ready&&!closing){
+  if((t.equals("updateMessageContent")||t.equals("updateMessageEdited"))&&ready&&!closing){
    long chat=o.optLong("chat_id"),msg=o.optLong("message_id");
-   if(allowed.contains(chat)&&msg>0)events.edited(chat,msg);
-   return; // observation only: an edited message is never a new order
+   if(allowed.contains(chat)&&msg>0)request(obj("getMessage","chat_id",chat,"message_id",msg,"@extra","edit:"+chat+":"+msg));
+   return;
+  }
+  if(t.equals("message")&&ready&&!closing&&o.optString("@extra").startsWith("edit:")){
+   long chat=o.optLong("chat_id"),msg=o.optLong("id"),date=o.optLong("date")*1000L,revision=o.optLong("edit_date")*1000L;
+   if(!o.optString("@extra").equals("edit:"+chat+":"+msg)||!allowed.contains(chat)||msg<=0||date<=0||revision<=date||o.optBoolean("is_outgoing")||o.optJSONObject("forward_info")!=null||o.optJSONObject("reply_to")!=null||o.optJSONObject("scheduling_state")!=null)return;
+   JSONObject c=o.optJSONObject("content");
+   if(c==null||!"messageText".equals(c.optString("@type")))return;
+   JSONObject txt=c.optJSONObject("text");
+   if(txt!=null)events.edited(chat,msg,date,revision,txt.optString("text",""));
+   return;
   }
   if(t.equals("updateAuthorizationState")){
    JSONObject a=o.optJSONObject("authorization_state");if(a==null)return;

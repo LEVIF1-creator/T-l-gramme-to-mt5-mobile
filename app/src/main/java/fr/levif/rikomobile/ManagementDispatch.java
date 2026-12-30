@@ -13,6 +13,13 @@ final class ManagementDispatch {
   Objects.requireNonNull(journal);Objects.requireNonNull(active);Objects.requireNonNull(sender);
   if(chat==0||message<=0||target<=0||message==target||plan==null||!plan.allowed()||plan.ticket()<=0||!active.getAsBoolean()||!SignalEngine.fresh(System.currentTimeMillis(),stamp,OrderDraft.TTL_MS))return Result.NOT_SENT;
   String id=SignalEngine.hash(account+"|"+chat+"|"+message);
+  return dispatchId(journal,account,id,stamp,plan,positionVolume,active,sender);
+ }
+ static Result dispatchRevision(ExecutionDispatcher.Journal journal,String account,long chat,long message,long stamp,ManagementPlan.Plan plan,BigDecimal positionVolume,BooleanSupplier active,Sender sender){
+  if(chat==0||message<=0||plan==null||!plan.allowed()||!"MODIFY".equals(plan.action())||plan.ticket()<=0||!active.getAsBoolean()||!SignalEngine.fresh(System.currentTimeMillis(),stamp,OrderDraft.TTL_MS))return Result.NOT_SENT;
+  return dispatchId(journal,account,EditedSignal.id(account,chat,message,stamp),stamp,plan,positionVolume,active,sender);
+ }
+ private static Result dispatchId(ExecutionDispatcher.Journal journal,String account,String id,long stamp,ManagementPlan.Plan plan,BigDecimal positionVolume,BooleanSupplier active,Sender sender){
   Entry e=new Entry(id,account,State.VALIDATED,"",positionVolume);
   if(!journal.insertValidated(e))return Result.DUPLICATE;
   journal.advance(id,account,Evidence.RESERVE,"");
