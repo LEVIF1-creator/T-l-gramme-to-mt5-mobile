@@ -10,6 +10,7 @@ import android.widget.*;
 
 public final class TdActivity extends Activity {
  MonitorSession session; LinearLayout root; TextView status,chatList; EditText appId,hash,phone,code,password,channels;
+ private static final int VAULT_SAVE=731,VAULT_LOAD=732;
  final Handler main=new Handler(Looper.getMainLooper());
  final Runnable ticker=new Runnable(){public void run(){refresh();main.postDelayed(this,800);}};
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -19,6 +20,10 @@ public final class TdActivity extends Activity {
   status=text("Déconnecté",16);
   if(!TdGateway.packaged()){status.setText("Bibliothèque native absente");return;}
   appId=edit("API ID",false);hash=edit("API hash",true);
+  text("Coffre local facultatif : sauvegarder les clés API une fois. Restauration après confirmation du verrouillage du téléphone. Aucun code SMS ni mot de passe Telegram enregistré.",13);
+  button("Enregistrer mes clés API dans le coffre",()->vaultRequest(VAULT_SAVE));
+  button("Restaurer mes clés API",()->vaultRequest(VAULT_LOAD));
+  button("Effacer les clés API enregistrées",()->new AlertDialog.Builder(this).setTitle("Effacer le coffre Telegram ?").setNegativeButton("Annuler",null).setPositiveButton("Effacer",(d,w)->{try{LocalVault.clear(this,LocalVault.TELEGRAM);appId.setText("");hash.setText("");notice("Clés API effacées du coffre");}catch(Exception e){notice("Effacement non confirmé");}}).show());
   button("Connecter via TDLib",this::connect);
   phone=edit("Numéro international (+...)",true);button("Envoyer le numéro",()->{session.gateway.phone(phone.getText().toString().strip());phone.setText("");});
   code=edit("Code de connexion Telegram",true);button("Valider le code",()->{session.gateway.code(code.getText().toString().strip());code.setText("");});
@@ -29,6 +34,29 @@ public final class TdActivity extends Activity {
   button("STOP — surveillance et copie",()->{session.disarm();session.status="Surveillance arrêtée";refresh();});
   button("Fermer la session et le service",()->{session.close();stopService(new Intent(this,MonitorService.class));refresh();});
   button("Révoquer la session Telegram",()->new AlertDialog.Builder(this).setTitle("Déconnexion Telegram").setMessage("Révoquer uniquement la session de RIKO ?").setNegativeButton("Annuler",null).setPositiveButton("Révoquer",(d,w)->session.logout()).show());
+ }
+ void notice(String value){Toast.makeText(this,value,Toast.LENGTH_LONG).show();}
+ void vaultRequest(int code){
+  try{
+   if(code==VAULT_LOAD&&!LocalVault.exists(this,LocalVault.TELEGRAM)){notice("Aucune clé API enregistrée");return;}
+   if(code==VAULT_SAVE){int id=Integer.parseInt(appId.getText().toString().strip());if(id<=0||!hash.getText().toString().strip().matches("[a-fA-F0-9]{32}"))throw new IllegalArgumentException();}
+   if(!LocalVault.request(this,code))notice("Un verrouillage sécurisé du téléphone est nécessaire");
+  }catch(Exception e){notice("Renseigner les clés API ou vérifier le coffre");}
+ }
+ @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+  super.onActivityResult(requestCode,resultCode,data);
+  if((requestCode!=VAULT_SAVE&&requestCode!=VAULT_LOAD)||resultCode!=RESULT_OK)return;
+  try{
+   if(requestCode==VAULT_SAVE){
+    int id=Integer.parseInt(appId.getText().toString().strip());String secret=hash.getText().toString().strip();
+    if(id<=0||!secret.matches("[a-fA-F0-9]{32}"))throw new IllegalArgumentException();
+    LocalVault.save(this,LocalVault.TELEGRAM,new org.json.JSONObject().put("id",id).put("hash",secret));notice("Clés API chiffrées sur cet appareil");
+   }else{
+    var o=LocalVault.load(this,LocalVault.TELEGRAM);int id=o.getInt("id");String secret=o.getString("hash");
+    if(id<=0||!secret.matches("[a-fA-F0-9]{32}"))throw new IllegalArgumentException();
+    appId.setText(Integer.toString(id));hash.setText(secret);notice("Clés restaurées — appuyer sur Connecter");
+   }
+  }catch(Exception e){notice("Coffre indisponible : aucune connexion lancée");}
  }
  void connect(){
   if(checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){

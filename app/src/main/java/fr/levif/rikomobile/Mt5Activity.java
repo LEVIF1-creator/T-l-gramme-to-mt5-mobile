@@ -11,6 +11,11 @@ import java.lang.reflect.*;
 
 public final class Mt5Activity extends Activity {
  LinearLayout root; TextView status,result,qualificationResult; EditText login,password,server,host; RadioGroup profile; Button refresh,preflight,discover,probe,qualification; EditText spread,deviation;
+ private static final int VAULT_SAVE=741,VAULT_LOAD=742;
+ private int realProfileId;
+ private EditText trading,total,points;
+ private RadioGroup executionMode,fillingMode;
+ private int marketId,instantId,iocId,fokId;
  final ExecutorService worker=Executors.newSingleThreadExecutor();
  boolean closed=false; int generation=0;
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -45,25 +50,29 @@ public final class Mt5Activity extends Activity {
    }catch(Exception e){ShadowSession.get(this).stop();status.setText("Activation refusée : vérifier surveillance, compte et tolérances.");}
   });
   Button stop=new Button(this);stop.setText("STOP contrôle automatique MT5");root.addView(stop);stop.setOnClickListener(v->{ShadowSession.get(this).stop();status.setText("Contrôle automatique arrêté.");});
-  addRealActivation(real.getId());
+  realProfileId=real.getId();addRealActivation(realProfileId);
   Button clear=new Button(this);clear.setText("Effacer / changer de compte");root.addView(clear);clear.setOnClickListener(v->clear());
   profile.setOnCheckedChangeListener((g,id)->clear());
-  text("Les comptes ne sont jamais mélangés : changement de profil = effacement du formulaire et du résultat. Identifiants non enregistrés sur disque. Le contrôle automatique peut conserver le mot de passe investisseur en mémoire jusqu’à son arrêt. La nature démo du compte n’est pas encore vérifiée par le courtier.",13);
+  text("Les profils sont séparés. Le coffre facultatif ne conserve que le profil réel, chiffré sur cet appareil. Aucune activation automatique. Le changement de profil efface le formulaire mais pas le coffre.",13);
  }
  void addRealActivation(int realId){
   text("COPIE AUTOMATIQUE — COMPTE RÉEL",21);
   text("Utiliser le mot de passe de trading (pas investisseur). Aucun ordre de test ; seuls les nouveaux messages complets de la conversation autorisée déclenchent une tentative. BUY/SELL marché uniquement. Une position ou un ordre existant sur le même instrument bloque une nouvelle ouverture. Le transport direct n'est pas certifié par le courtier.",14);
-  EditText trading=edit("Mot de passe TRADING réel",true);
-  EditText total=edit("Volume total maximal du compte en lots",false);
-  EditText points=edit("Déviation maximale en points MT5",false);
+  trading=edit("Mot de passe TRADING réel",true);
+  total=edit("Volume total maximal du compte en lots",false);
+  points=edit("Déviation maximale en points MT5",false);
   RadioGroup mode=new RadioGroup(this);
   RadioButton market=new RadioButton(this);market.setId(View.generateViewId());market.setText("Exécution MARKET");
   RadioButton instant=new RadioButton(this);instant.setId(View.generateViewId());instant.setText("Exécution INSTANT");
-  mode.addView(market);mode.addView(instant);root.addView(mode);
+  mode.addView(market);mode.addView(instant);root.addView(mode);executionMode=mode;marketId=market.getId();instantId=instant.getId();
   RadioGroup fill=new RadioGroup(this);
   RadioButton ioc=new RadioButton(this);ioc.setId(View.generateViewId());ioc.setText("Remplissage IOC");
   RadioButton fok=new RadioButton(this);fok.setId(View.generateViewId());fok.setText("Remplissage FOK");
-  fill.addView(ioc);fill.addView(fok);root.addView(fill);
+  fill.addView(ioc);fill.addView(fok);root.addView(fill);fillingMode=fill;iocId=ioc.getId();fokId=fok.getId();
+  text("Coffre réel facultatif : sauvegarder les paramètres et mots de passe avant leur effacement par la connexion. Le verrouillage du téléphone est requis. La restauration ne lance aucune transaction.",13);
+  Button saveVault=new Button(this);saveVault.setText("Enregistrer le profil réel dans le coffre");root.addView(saveVault);saveVault.setOnClickListener(v->vaultRequest(VAULT_SAVE));
+  Button loadVault=new Button(this);loadVault.setText("Restaurer le profil réel");root.addView(loadVault);loadVault.setOnClickListener(v->vaultRequest(VAULT_LOAD));
+  Button eraseVault=new Button(this);eraseVault.setText("Effacer le coffre réel");root.addView(eraseVault);eraseVault.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Effacer le profil réel enregistré ?").setNegativeButton("Annuler",null).setPositiveButton("Effacer",(d,w)->{try{LocalVault.clear(this,LocalVault.REAL_MT5);clear();status.setText("Coffre réel effacé ; session arrêtée");}catch(Exception e){status.setText("Effacement non confirmé");}}).show());
   text("Choisir les modes affichés dans les propriétés de l'instrument MT5. Les valeurs de spread et d'écart au signal sont celles des champs ci-dessus. STOP ne clôture pas les positions déjà ouvertes.",13);
   Button enable=new Button(this);enable.setText("ACTIVER LA COPIE RÉELLE");root.addView(enable);
   enable.setOnClickListener(v->{
@@ -93,7 +102,44 @@ public final class Mt5Activity extends Activity {
  }
  TextView text(String s,int size){TextView v=new TextView(this);v.setTextSize(size);v.setText(s);root.addView(v);return v;}
  EditText edit(String hint,boolean secret){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);if(secret)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);root.addView(e);return e;}
- void clear(){CandidateExecutionSession.get(this).stop();ShadowSession.get(this).stop();generation++;login.setText("");password.setText("");server.setText("");host.setText("");result.setText("");if(qualificationResult!=null)qualificationResult.setText("Aucun diagnostic lancé.");status.setText("Déconnecté");busy(false);}
+ private JSONObject vaultForm()throws Exception{
+  String l=login.getText().toString().strip(),s=server.getText().toString().strip(),h=host.getText().toString().strip(),t=trading.getText().toString();
+  if(profile.getCheckedRadioButtonId()!=realProfileId||l.isEmpty()||s.isEmpty()||h.isEmpty()||t.isEmpty())throw new IllegalArgumentException();
+  var lot=SignalEngine.lot(Store.prefs(this).getString("lot",""));
+  var cap=SignalEngine.lot(total.getText().toString());
+  var sp=new java.math.BigDecimal(spread.getText().toString().replace(',','.'));
+  var dv=new java.math.BigDecimal(deviation.getText().toString().replace(',','.'));
+  long dev=Long.parseLong(points.getText().toString().strip());
+  int m=executionMode.getCheckedRadioButtonId(),f=fillingMode.getCheckedRadioButtonId();
+  if(cap.compareTo(lot)<0||sp.signum()<=0||dv.signum()<=0||dev<1||dev>4294967295L||(m!=marketId&&m!=instantId)||(f!=iocId&&f!=fokId))throw new IllegalArgumentException();
+  return new JSONObject().put("login",l).put("server",s).put("host",h).put("investor",password.getText().toString()).put("trading",t).put("total",cap.toPlainString()).put("spread",sp.toPlainString()).put("deviation",dv.toPlainString()).put("points",dev).put("execution",m==marketId?"MARKET":"INSTANT").put("filling",f==iocId?"IOC":"FOK");
+ }
+ private void notice(String value){Toast.makeText(this,value,Toast.LENGTH_LONG).show();}
+ private void vaultRequest(int code){
+  try{
+   if(profile.getCheckedRadioButtonId()!=realProfileId){notice("Sélectionner le profil RÉEL");return;}
+   if(code==VAULT_SAVE)vaultForm();
+   if(code==VAULT_LOAD&&!LocalVault.exists(this,LocalVault.REAL_MT5)){notice("Aucun profil réel enregistré");return;}
+   if(!LocalVault.request(this,code))notice("Un verrouillage sécurisé du téléphone est nécessaire");
+  }catch(Exception e){notice("Renseigner le profil réel complet et les limites avant la sauvegarde");}
+ }
+ @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data){
+  super.onActivityResult(requestCode,resultCode,data);
+  if((requestCode!=VAULT_SAVE&&requestCode!=VAULT_LOAD)||resultCode!=RESULT_OK||profile.getCheckedRadioButtonId()!=realProfileId)return;
+  try{
+   if(requestCode==VAULT_SAVE){
+    LocalVault.save(this,LocalVault.REAL_MT5,vaultForm());notice("Profil réel chiffré sur cet appareil");
+   }else{
+    JSONObject o=LocalVault.load(this,LocalVault.REAL_MT5);
+    String l=o.getString("login"),s=o.getString("server"),h=o.getString("host"),i=o.getString("investor"),t=o.getString("trading"),cap=o.getString("total"),sp=o.getString("spread"),dv=o.getString("deviation"),pts=o.getString("points"),m=o.getString("execution"),f=o.getString("filling");
+    if(l.isEmpty()||s.isEmpty()||h.isEmpty()||t.isEmpty()||(!m.equals("MARKET")&&!m.equals("INSTANT"))||(!f.equals("IOC")&&!f.equals("FOK")))throw new IllegalArgumentException();
+    login.setText(l);server.setText(s);host.setText(h);password.setText(i);trading.setText(t);total.setText(cap);spread.setText(sp);deviation.setText(dv);points.setText(pts);
+    executionMode.check(m.equals("MARKET")?marketId:instantId);fillingMode.check(f.equals("IOC")?iocId:fokId);
+    notice("Profil restauré — vérifier les paramètres avant toute activation");
+   }
+  }catch(Exception e){notice("Coffre indisponible : aucune activation lancée");}
+ }
+ void clear(){CandidateExecutionSession.get(this).stop();ShadowSession.get(this).stop();generation++;login.setText("");password.setText("");server.setText("");host.setText("");if(trading!=null)trading.setText("");if(total!=null)total.setText("");if(points!=null)points.setText("");if(spread!=null)spread.setText("");if(deviation!=null)deviation.setText("");if(executionMode!=null)executionMode.clearCheck();if(fillingMode!=null)fillingMode.clearCheck();result.setText("");if(qualificationResult!=null)qualificationResult.setText("Aucun diagnostic lancé.");status.setText("Déconnecté");busy(false);}
  void snapshot(String mode){String l=login.getText().toString().strip(),p=password.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty()){status.setText("Tous les champs sont requis");return;}
   final int attempt=++generation;password.setText("");result.setText("");busy(true);status.setText("Vérification du serveur et lecture...");
   worker.submit(()->{try{

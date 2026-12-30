@@ -137,8 +137,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v3.51-alpha.apk
-          APK=dist/RIKO-Mobile-Bridge-v3.51-alpha.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/RIKO-Mobile-Bridge-v3.51.1-alpha.apk
+          APK=dist/RIKO-Mobile-Bridge-v3.51.1-alpha.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > dist/signature.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > dist/package.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" > dist/permissions.txt
@@ -178,7 +178,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p signed-dist
-          bash scripts/sign-release.sh app/build/outputs/apk/release/app-release-unsigned.apk signed-dist/RIKO-Mobile-Bridge-v3.51.apk
+          bash scripts/sign-release.sh app/build/outputs/apk/release/app-release-unsigned.apk signed-dist/RIKO-Mobile-Bridge-v3.51.1.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs signed-dist/*.apk > signed-dist/signature.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging signed-dist/*.apk > signed-dist/package.txt
           if grep -F application-debuggable signed-dist/package.txt; then exit 1; fi
@@ -187,13 +187,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: vars.RIKO_CERT_SHA256 != ''
         with:
-          name: RIKO-Mobile-Bridge-v3.51-permanent-signed
+          name: RIKO-Mobile-Bridge-v3.51.1-permanent-signed
           path: signed-dist/
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: RIKO-Mobile-Bridge-v3.51-debug-test-only
+          name: RIKO-Mobile-Bridge-v3.51.1-debug-test-only
           path: dist/
           if-no-files-found: error
           retention-days: 7
