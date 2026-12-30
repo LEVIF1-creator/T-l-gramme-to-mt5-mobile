@@ -58,7 +58,7 @@ public final class Mt5Activity extends Activity {
  }
  void addRealActivation(int realId){
   text("COPIE AUTOMATIQUE — COMPTE RÉEL",21);
-  text("Utiliser le mot de passe de trading (pas investisseur). Aucun ordre de test ; seuls les nouveaux messages complets de la conversation autorisée déclenchent une tentative. BUY/SELL marché uniquement. Une position ou un ordre existant sur le même instrument bloque une nouvelle ouverture. Le transport direct n'est pas certifié par le courtier.",14);
+  text("Utiliser le mot de passe de trading (pas investisseur). Aucun ordre de test ; seuls les nouveaux messages complets de la conversation autorisée déclenchent une tentative. BUY/SELL marché par défaut. LIMIT/STOP uniquement avec autorisation distincte. Une position ou un ordre existant sur le même instrument bloque une nouvelle ouverture. Le transport direct n'est pas certifié par le courtier.",14);
   trading=edit("Mot de passe TRADING réel",true);
   total=edit("Volume total maximal du compte en lots",false);
   points=edit("Déviation maximale en points MT5",false);
@@ -73,6 +73,8 @@ public final class Mt5Activity extends Activity {
   RadioButton ioc=new RadioButton(this);ioc.setId(View.generateViewId());ioc.setText("Remplissage IOC");
   RadioButton fok=new RadioButton(this);fok.setId(View.generateViewId());fok.setText("Remplissage FOK");
   fill.addView(ioc);fill.addView(fok);root.addView(fill);fillingMode=fill;iocId=ioc.getId();fokId=fok.getId();
+  CheckBox pending=new CheckBox(this);pending.setText("Autoriser aussi LIMIT/STOP — ordres GTC");pending.setChecked(false);pending.setSaveEnabled(false);root.addView(pending);
+  text("Option facultative à confirmer à chaque activation. Ces ordres utilisent RETURN/GTC : ils peuvent rester actifs chez le courtier et se déclencher après STOP, fermeture de RIKO ou perte de connexion. STOP interrompt les nouveaux envois ; il ne supprime pas les ordres déjà placés. Pour les annuler, utiliser MT5 ou une instruction CANCEL explicitement liée tant que la copie est active.",13);
   text("Coffre réel facultatif : sauvegarder les paramètres et mots de passe avant leur effacement par la connexion. Le verrouillage du téléphone est requis. La restauration ne lance aucune transaction.",13);
   Button saveVault=new Button(this);saveVault.setText("Enregistrer le profil réel dans le coffre");root.addView(saveVault);saveVault.setOnClickListener(v->vaultRequest(VAULT_SAVE));
   Button loadVault=new Button(this);loadVault.setText("Restaurer le profil réel");root.addView(loadVault);loadVault.setOnClickListener(v->vaultRequest(VAULT_LOAD));
@@ -94,8 +96,9 @@ public final class Mt5Activity extends Activity {
     policy.put("execution",mode.getCheckedRadioButtonId()==market.getId()?"MARKET":"INSTANT");
     policy.put("filling",fill.getCheckedRadioButtonId()==ioc.getId()?"IOC":"FOK");
     appendDailyPolicy(policy);
+    if(pending.isChecked())policy.put("pending_gtc_consent","RIKO_PENDING_GTC_OPT_IN");
     new AlertDialog.Builder(this).setTitle("Autoriser les transactions réelles ?")
-     .setMessage("Compte "+l+" / "+s+"\nVolume par ordre : "+lot+" ; plafond total : "+cap+" lots. Seuil de pertes du jour UTC : "+(policy.optDouble("daily_loss_cap",0)>0?policy.optString("daily_loss_cap")+" "+policy.optString("daily_loss_currency"):"non activé")+". Les futurs signaux peuvent engager ton argent. Le connecteur est expérimental et peut refuser ou échouer. STOP empêche de nouveaux envois mais ne ferme pas une position existante.")
+     .setMessage("Compte "+l+" / "+s+"\nVolume par ordre : "+lot+" ; plafond total : "+cap+" lots. Seuil de pertes du jour UTC : "+(policy.optDouble("daily_loss_cap",0)>0?policy.optString("daily_loss_cap")+" "+policy.optString("daily_loss_currency"):"non activé")+". Ordres différés : "+(pending.isChecked()?"AUTORISÉS (RETURN/GTC, persistent après STOP)":"NON AUTORISÉS")+". Les futurs signaux peuvent engager ton argent. Le connecteur est expérimental et peut refuser ou échouer. STOP empêche de nouveaux envois mais ne ferme ni position existante ni ordre différé déjà placé.")
      .setNegativeButton("Annuler",null).setPositiveButton("Activer le réel",(d,w)->{
       ShadowSession.get(this).stop();
       if(CandidateExecutionSession.get(this).start(l,p,s,h,"",policy.toString())){trading.setText("");password.setText("");status.setText("Connexion réelle en cours. Voir état et journal sur l’accueil.");}
@@ -103,7 +106,7 @@ public final class Mt5Activity extends Activity {
      }).show();
    }catch(Exception e){status.setText("Activation refusée : "+e.getMessage());}
   });
-  Button stopReal=new Button(this);stopReal.setText("STOP COPIE RÉELLE");root.addView(stopReal);stopReal.setOnClickListener(v->{CandidateExecutionSession.get(this).stop();status.setText("Copie réelle arrêtée. Contrôler les positions déjà ouvertes dans MT5.");});
+  Button stopReal=new Button(this);stopReal.setText("STOP COPIE RÉELLE");root.addView(stopReal);stopReal.setOnClickListener(v->{CandidateExecutionSession.get(this).stop();status.setText("Copie réelle arrêtée. Contrôler les positions et ordres en attente dans MT5.");});
  }
  TextView text(String s,int size){TextView v=new TextView(this);v.setTextSize(size);v.setText(s);root.addView(v);return v;}
  EditText edit(String hint,boolean secret){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);if(secret)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);root.addView(e);return e;}

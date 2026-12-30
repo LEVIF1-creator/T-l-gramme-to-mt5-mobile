@@ -360,7 +360,9 @@ final class CandidateExecutionSession {
   });
  }
  synchronized void stop(){
-  generation++;starting=false;armedAt=0;state="ARRÊTÉ — vérifier toute position déjà ouverte";worker.getQueue().clear();var d=dispatcher;dispatcher=null;account=null;sessionToken=null;boundServer=null;boundMaxDeviation=null;pendingGTCEnabled=false;if(d!=null)d.stop();
+  boolean pendingMayRemain=pendingGTCEnabled;
+  generation++;starting=false;armedAt=0;state="ARRÊTÉ — vérifier positions et ordres en attente dans MT5";worker.getQueue().clear();var d=dispatcher;dispatcher=null;account=null;sessionToken=null;boundServer=null;boundMaxDeviation=null;pendingGTCEnabled=false;if(d!=null)d.stop();
   try{bridge().getMethod("stopExecution").invoke(null);}catch(Exception|LinkageError ignored){}
+  if(pendingMayRemain)alert("STOP — ORDRES GTC POSSIBLEMENT ACTIFS","Nouveaux envois arrêtés. Les ordres différés déjà transmis peuvent toujours se déclencher. Contrôler et annuler si nécessaire dans MT5.");
  }
 }
