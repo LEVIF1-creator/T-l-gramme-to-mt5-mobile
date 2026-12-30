@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
   test=edit("Coller ou partager le texte d’un signal","",true);
   button("Charger un exemple fictif",()->test.setText("BUY EURUSD @ 1.1000\nSL: 1.0950\nTP: 1.1100"));
   button("Interpréter et vérifier",this::preview);
+  button("Backtesting historique (CSV, hors ligne)",()->startActivity(new Intent(this,BacktestActivity.class)));
   text("02 / JOURNAL LOCAL",19);journal=text("",14);button("Actualiser",this::refresh);
   button("Exporter les références RIKO Memory",this::chooseMemoryExport);
   text("03 / INTELLIGENCE LOCALE",19);
