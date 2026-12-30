@@ -46,6 +46,22 @@ public final class MainActivity extends Activity {
    }catch(Exception e){toast("Indiquer un pourcentage strictement entre 0 et 100, ou laisser vide.");}
   });
   text("Aucune clôture partielle si le volume minimal ou le pas du courtier ne sont pas connus.",13);
+  text("Signaux à plusieurs Take Profit",19);
+  text("Un seul ordre conserve le volume fixe. Si le volume minimal est de 0,01 lot, 0,01 lot ne peut pas être fractionné. Par défaut, les signaux multi-TP sont refusés. Choisir explicitement un TP unique si souhaité ; aucune répartition ou augmentation automatique.",13);
+  Spinner multiPolicy=new Spinner(this);
+  String[] policies={MultiTargetSignal.REFUSE,MultiTargetSignal.FIRST,MultiTargetSignal.LAST};
+  String[] policyLabels={MultiTargetSignal.label(policies[0]),MultiTargetSignal.label(policies[1]),MultiTargetSignal.label(policies[2])};
+  ArrayAdapter<String> multiAdapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,policyLabels);multiAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);multiPolicy.setAdapter(multiAdapter);root.addView(multiPolicy);
+  String storedPolicy=Store.prefs(this).getString("multi_tp_policy",MultiTargetSignal.REFUSE);
+  multiPolicy.setSelection(Math.max(0,java.util.Arrays.asList(policies).indexOf(storedPolicy)));
+  button("Enregistrer la règle multi-TP",()->{
+   String selected=policies[multiPolicy.getSelectedItemPosition()];
+   new AlertDialog.Builder(this).setTitle("Confirmer la règle multi-TP ?").setMessage(MultiTargetSignal.label(selected)+" ; le volume fixe est conservé. La surveillance sera désarmée.").setNegativeButton("Annuler",null).setPositiveButton("Enregistrer",(d,w)->{
+    MonitorSession.get(this).disarm();
+    if(Store.prefs(this).edit().putString("multi_tp_policy",selected).commit())toast("Règle enregistrée ; réactiver la surveillance");else toast("Enregistrement impossible");
+    refresh();
+   }).show();
+  });
   text("01 / SIGNAL",19);
   test=edit("Coller ou partager le texte d’un signal","",true);
   button("Charger un exemple fictif",()->test.setText("BUY EURUSD @ 1.1000\nSL: 1.0950\nTP: 1.1100"));
@@ -94,6 +110,15 @@ public final class MainActivity extends Activity {
  Button button(String name,Runnable r){Button b=new Button(this);b.setText(name);b.setAllCaps(false);b.setOnClickListener(v->r.run());root.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;}
  void toast(String t){Toast.makeText(this,t,Toast.LENGTH_LONG).show();}
  boolean save(){try{String sy=symbols.getText().toString().strip().toUpperCase(Locale.ROOT);if(sy.isBlank())throw new IllegalArgumentException("Instruments obligatoires");for(String x:sy.split(",",-1))if(!x.strip().matches("[A-Z][A-Z0-9._-]{2,19}"))throw new IllegalArgumentException("Instrument invalide");var vol=SignalEngine.lot(lot.getText().toString());int cap=Integer.parseInt(limit.getText().toString().strip());if(cap<1||cap>100)throw new IllegalArgumentException("Limite : 1 à 100");var old=Store.prefs(this);if(!sy.equals(old.getString("symbols",""))||!SignalEngine.fmt(vol).equals(old.getString("lot",""))||cap!=old.getInt("limit",5))MonitorSession.get(this).disarm();if(!old.edit().putString("symbols",sy).putString("lot",SignalEngine.fmt(vol)).putInt("limit",cap).commit())throw new IllegalStateException("Enregistrement impossible");return true;}catch(Exception e){toast("Configuration invalide : "+e.getMessage());return false;}}
- void preview(){if(!save())return;var r=SignalEngine.parse(test.getText().toString(),Store.symbols(this));if(!r.ok()){new AlertDialog.Builder(this).setTitle("Signal refusé").setMessage(r.reason()).setPositiveButton("OK",null).show();return;}var v=SignalEngine.lot(lot.getText().toString());new AlertDialog.Builder(this).setTitle("Ticket de simulation").setMessage(r.signal().ticket(v)+"\n\nOrigine et date non vérifiées. Aucun ordre réel.").setNegativeButton("Annuler",null).setPositiveButton("Enregistrer la simulation",(d,w)->{toast(Store.acceptManual(this,r.signal(),v)?"Simulation enregistrée":"Refus : doublon ou limite atteinte");refresh();}).show();}
+ void preview(){if(!save())return;
+  var multi=MultiTargetSignal.inspect(test.getText().toString(),Store.symbols(this));
+  if(multi!=null){
+   String policy=Store.prefs(this).getString("multi_tp_policy",MultiTargetSignal.REFUSE);
+   var selected=multi.select(policy);
+   String detail=multi.description()+"\n\n"+MultiTargetSignal.label(policy);
+   if(selected!=null)detail+="\n"+selected.ticket(SignalEngine.lot(lot.getText().toString()));
+   new AlertDialog.Builder(this).setTitle("Diagnostic multi-TP — aucun ordre").setMessage(detail).setPositiveButton("OK",null).show();return;
+  }
+  var r=SignalEngine.parse(test.getText().toString(),Store.symbols(this));if(!r.ok()){new AlertDialog.Builder(this).setTitle("Signal refusé").setMessage(r.reason()).setPositiveButton("OK",null).show();return;}var v=SignalEngine.lot(lot.getText().toString());new AlertDialog.Builder(this).setTitle("Ticket de simulation").setMessage(r.signal().ticket(v)+"\n\nOrigine et date non vérifiées. Aucun ordre réel.").setNegativeButton("Annuler",null).setPositiveButton("Enregistrer la simulation",(d,w)->{toast(Store.acceptManual(this,r.signal(),v)?"Simulation enregistrée":"Refus : doublon ou limite atteinte");refresh();}).show();}
  void refresh(){status.setText("Telegram : "+(MonitorSession.get(this).active()?"SURVEILLANCE ACTIVE":"ARRÊTÉ")+"\nMT5 : "+CandidateExecutionSession.get(this).state()+"\nSignaux traités aujourd’hui : "+Store.daily(this,java.time.LocalDate.now().toEpochDay()));JSONArray rows=Store.entries(this);StringBuilder b=new StringBuilder();for(int i=0;i<rows.length();i++){JSONObject x=rows.optJSONObject(i);if(x==null)continue;b.append(java.text.DateFormat.getDateTimeInstance().format(new Date(x.optLong("time")))).append(" | ").append(x.optString("state")).append("\n").append(x.optString("source")).append(" — ").append(x.optString("detail")).append("\n");String t=x.optString("ticket");if(!t.isEmpty())b.append(t).append("\n");b.append("────────────────\n");}journal.setText(b.length()==0?"Aucun événement enregistré.":b.toString());}
 }

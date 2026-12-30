@@ -35,6 +35,9 @@ final class MonitorSession {
    });}
    public void edited(long chat,long message,long originalDate,long revision,String raw){main.post(()->{
     if(!active()||!Store.sourceAllowed(app,Long.toString(chat))||revision<armedAt||!SignalEngine.fresh(System.currentTimeMillis(),revision,OrderDraft.TTL_MS))return;
+    if(Store.isMultiTarget(app,Long.toString(chat),message)||MultiTargetSignal.inspect(raw,Store.symbols(app))!=null){
+     Store.log(app,"ÉDITION MULTI-TP — À VÉRIFIER",Long.toString(chat),"Pas de modification automatique d’un signal multi-objectif ; utiliser une instruction SL/TP explicite liée.","");return;
+    }
     var parsed=ChannelFilter.classify(chat,message,0,0,raw,Store.symbols(app));
     if(parsed.kind()==ChannelFilter.Kind.OPEN&&CandidateExecutionSession.get(app).active()){
      CandidateExecutionSession.get(app).onEdited(chat,message,originalDate,revision,parsed.command().opening());
@@ -67,7 +70,17 @@ final class MonitorSession {
   if(!active()||stamp<armedAt||!SignalEngine.fresh(System.currentTimeMillis(),stamp,OrderDraft.TTL_MS))return;
   String src=Long.toString(chat);if(!Store.sourceAllowed(app,src))return;
   try{
-   var parsed=ChannelFilter.classify(chat,message,replyChat,replyMessage,raw,Store.symbols(app));
+   var multi=MultiTargetSignal.inspect(raw,Store.symbols(app));
+   String multiDetail=null;
+   ChannelFilter.Decision parsed;
+   if(multi!=null){
+    if(replyChat!=0||replyMessage!=0){Store.log(app,"MULTI-TP REFUSÉ",src,"Un signal multi-objectif dans une réponse ne déclenche jamais une ouverture.","");return;}
+    String policy=Store.prefs(app).getString("multi_tp_policy",MultiTargetSignal.REFUSE);
+    var selected=multi.select(policy);
+    if(selected==null){Store.log(app,"MULTI-TP REFUSÉ",src,multi.description()+" — "+MultiTargetSignal.label(policy)+" ; aucun ordre transmis.","");status="Signal multi-TP non copié";return;}
+    multiDetail=multi.description()+" — "+MultiTargetSignal.label(policy)+" ; volume fixe, aucun fractionnement";
+    parsed=new ChannelFilter.Decision(ChannelFilter.Kind.OPEN,new SignalCommand.Command(SignalCommand.Kind.OPEN,chat,message,message,selected,null,null),message,multiDetail);
+   }else parsed=ChannelFilter.classify(chat,message,replyChat,replyMessage,raw,Store.symbols(app));
    long inferred=context.observe(chat,message,stamp,replyChat,replyMessage,raw,parsed);
    if(parsed.kind()==ChannelFilter.Kind.IGNORE)return;
    if(parsed.kind()!=ChannelFilter.Kind.OPEN){
@@ -76,7 +89,7 @@ final class MonitorSession {
     else if(CandidateExecutionSession.get(app).active())CandidateExecutionSession.get(app).onManagement(chat,message,stamp,parsed);
     status="Instruction de gestion détectée — voir journal";return;
    }
-   var cmd=parsed.command();boolean live=CandidateExecutionSession.get(app).active();boolean accepted=Store.accept(app,src,message,cmd.opening(),stamp,live);
+   var cmd=parsed.command();boolean live=CandidateExecutionSession.get(app).active();boolean accepted=Store.accept(app,src,message,cmd.opening(),stamp,live,multiDetail);
    status=accepted?(live?"Signal reçu pour copie":"Signal simulé")+" (message "+message+")":"Signal refusé ou déjà traité";
    if(accepted){context.accepted(chat,message,stamp);var draft=Store.latestTelegramDraft(app);if(live)CandidateExecutionSession.get(app).onOpen(chat,message,draft);else ShadowSession.get(app).check(chat,message,draft);}
    if(!Store.active(app))disarm();
