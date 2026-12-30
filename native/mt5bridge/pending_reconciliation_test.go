@@ -12,7 +12,7 @@ type pendingReadFake struct{
  err error
 }
 func(f *pendingReadFake) RikoReadPendingEvidence(context.Context)([]mtapi.RikoPendingEvidence,error){return f.pending,f.err}
-func(f *pendingReadFake) RikoReadPositionEvidence(context.Context)([]mtapi.Position,error){return f.positions,f.err}
+func(f *pendingReadFake) RikoReadTradingEvidence(context.Context)([]mtapi.Position,[]mtapi.RikoPendingEvidence,error){return f.positions,f.pending,f.err}
 func TestPendingIdentity(t *testing.T){
  id:=strings.Repeat("a",64)
  for _,x:=range []struct{side,kind string;typ uint32}{{"BUY","LIMIT",2},{"SELL","LIMIT",3},{"BUY","STOP",4},{"SELL","STOP",5}}{
@@ -43,4 +43,18 @@ func TestPendingReadBinding(t *testing.T){
  g.err=nil;f.account.Login++
  if _,e=readPendingIdentity(context.Background(),g,b,i.sourceID,i.symbol,"BUY","LIMIT",77,1.099,.01);e==nil{t.Fatal("wrong account accepted")}
  if f.calls!=0{t.Fatal("read-only path sent an order")}
+}
+
+func TestPendingProtection(t *testing.T){
+ for _,side:=range []string{"BUY","SELL"}{
+  sl,tp:=2990.0,3010.0;if side=="SELL"{sl,tp=tp,sl}
+  p:=pendingEvidence{State:"PENDING_IDENTITY_CONFIRMED",Side:side,Entry:3000,SL:sl,TP:tp,OrderState:1}
+  if verifyPendingProtection(p,sl,tp).State!="PENDING_PROTECTED"{t.Fatal("matching protection rejected")}
+  for _,change:=range []func(*pendingEvidence){
+   func(x *pendingEvidence){x.SL=0},func(x *pendingEvidence){x.TP=0},
+   func(x *pendingEvidence){x.SL++},func(x *pendingEvidence){x.TP++},
+   func(x *pendingEvidence){x.OrderState=3},
+  }{bad:=p;change(&bad);if verifyPendingProtection(bad,sl,tp).State!="PENDING_PROTECTION_UNCONFIRMED"{t.Fatal("incorrect protection accepted")}}
+  if verifyPendingProtection(p,tp,sl).State!="PENDING_PROTECTION_UNCONFIRMED"{t.Fatal("reversed protection accepted")}
+ }
 }

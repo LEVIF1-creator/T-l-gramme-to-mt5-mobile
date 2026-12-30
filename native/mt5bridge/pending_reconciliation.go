@@ -22,6 +22,9 @@ type pendingEvidence struct{
  Entry float64 `json:"entry"`
  Volume float64 `json:"volume"`
  Remaining float64 `json:"remaining"`
+ SL float64 `json:"sl"`
+ TP float64 `json:"tp"`
+ OrderState uint32 `json:"order_state"`
 }
 func pendingType(side,kind string)(uint32,bool){
  switch side+"/"+kind{
@@ -49,12 +52,11 @@ func ownedPending(orders []mtapi.RikoPendingEvidence,positions []mtapi.Position,
   if p.Ticket==ticket||p.Comment==tag||p.Symbol==symbol{return absent,nil}
  }
  if count!=1||match.Ticket!=ticket||match.Comment!=tag||match.Symbol!=symbol||match.Type!=typ||match.VolumeRaw!=uint64(units)||match.RemainingRaw!=uint64(units)||!sameLevel(match.Price,entry)||match.PositionID!=0{return absent,nil}
- return pendingEvidence{State:"PENDING_IDENTITY_CONFIRMED",Ticket:ticket,Symbol:symbol,Side:side,Kind:kind,Entry:match.Price,Volume:volume,Remaining:volume},nil
+ return pendingEvidence{State:"PENDING_IDENTITY_CONFIRMED",Ticket:ticket,Symbol:symbol,Side:side,Kind:kind,Entry:match.Price,Volume:volume,Remaining:volume,SL:match.SL,TP:match.TP,OrderState:match.State},nil
 }
 
 type strictPendingSnapshot interface{
- RikoReadPendingEvidence(context.Context)([]mtapi.RikoPendingEvidence,error)
- RikoReadPositionEvidence(context.Context)([]mtapi.Position,error)
+ RikoReadTradingEvidence(context.Context)([]mtapi.Position,[]mtapi.RikoPendingEvidence,error)
 }
 func readPendingIdentity(ctx context.Context,c positionReader,b demoBinding,sourceID,symbol,side,kind string,ticket int64,entry,volume float64)(pendingEvidence,error){
  absent:=pendingEvidence{State:"UNCONFIRMED"}
@@ -62,11 +64,19 @@ func readPendingIdentity(ctx context.Context,c positionReader,b demoBinding,sour
  if e!=nil||!accountMatches(a,b){return absent,errors.New("account mismatch")}
  r,ok:=c.(strictPendingSnapshot)
  if !ok{return absent,errors.New("strict pending snapshot unavailable")}
- positions,e:=r.RikoReadPositionEvidence(ctx);if e!=nil{return absent,e}
- orders,e:=r.RikoReadPendingEvidence(ctx);if e!=nil||ctx.Err()!=nil{return absent,errors.New("pending evidence unavailable")}
+ positions,orders,e:=r.RikoReadTradingEvidence(ctx);if e!=nil||ctx.Err()!=nil{return absent,errors.New("pending evidence unavailable")}
  return ownedPending(orders,positions,sourceID,symbol,side,kind,ticket,entry,volume)
 }
-func(s *executionSession) reconcilePending(sourceID,symbol,side,kind string,ticket int64,entry,volume float64)(string,error){
+// An identity match alone is insufficient to qualify a protected order.
+// MT5 ORDER_STATE_PLACED = 1. Zero protection is missing, never inferred.
+func verifyPendingProtection(p pendingEvidence,sl,tp float64) pendingEvidence{
+ if p.State!="PENDING_IDENTITY_CONFIRMED"{return p}
+ if p.OrderState!=1||!validLevels(p.Side,p.Entry,sl,tp)||!sameLevel(p.SL,sl)||!sameLevel(p.TP,tp){
+  p.State="PENDING_PROTECTION_UNCONFIRMED";return p
+ }
+ p.State="PENDING_PROTECTED";return p
+}
+func(s *executionSession) reconcilePending(sourceID,symbol,side,kind string,ticket int64,entry,volume,sl,tp float64)(string,error){
  s.mu.Lock()
  if s.stopped||s.busy||s.freshRead==nil{s.mu.Unlock();return "",errors.New("pending reconciliation unavailable")}
  s.busy=true;reader:=s.freshRead
@@ -77,12 +87,13 @@ func(s *executionSession) reconcilePending(sourceID,symbol,side,kind string,tick
  c,done,e:=reader(ctx);if e!=nil{return "",e};defer done()
  p,e:=readPendingIdentity(ctx,c,s.binding,sourceID,symbol,side,kind,ticket,entry,volume)
  if e!=nil{return "",e}
+ p=verifyPendingProtection(p,sl,tp)
  raw,e:=json.Marshal(p);return string(raw),e
 }
 
 // Diagnostic interface only. Pending submission and cancellation remain
-// locked until protection fields and terminal history are qualified.
-func ReconcilePending(token,sourceID,symbol,side,kind string,ticket int64,entry,volume float64)(string,error){
+// locked until protection fields and terminal history are qualified on the broker.
+func ReconcilePending(token,sourceID,symbol,side,kind string,ticket int64,entry,volume,sl,tp float64)(string,error){
  s,e:=activeSession(token);if e!=nil{return "",e}
- return s.reconcilePending(sourceID,symbol,side,kind,ticket,entry,volume)
+ return s.reconcilePending(sourceID,symbol,side,kind,ticket,entry,volume,sl,tp)
 }
