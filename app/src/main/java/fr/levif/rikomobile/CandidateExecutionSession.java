@@ -113,7 +113,7 @@ final class CandidateExecutionSession {
       }
       main.post(()->Store.log(app,"POSITION CONFIRMÉE","MT5","Position identifiée par ticket, symbole, sens et référence RIKO.",""));
      }
-     if(result==Result.SUBMISSION_UNKNOWN)stop();
+     if(result==Result.SUBMISSION_UNKNOWN){stop();alert("OUVERTURE INCERTAINE","Résultat courtier inconnu ; aucun renvoi automatique. Vérifier MT5.");}
      main.post(()->Store.log(app,"EXÉCUTION "+result,"MT5","Journal de transmission ; ACK ne prouve pas l’ouverture",""));
     }catch(Exception|LinkageError e){stop();Store.log(app,"ARRÊT MT5","MT5","Erreur de transmission ou journal ; vérifier le terminal.","");}
    });
@@ -156,7 +156,7 @@ final class CandidateExecutionSession {
      return new ManagementDispatch.Receipt(r,response.optString("ticket",""));
     });
     if(result==ManagementDispatch.Result.MANAGEMENT_CONFIRMED&&plan.action().equals("CLOSE"))db.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_CLOSED,entry.brokerTicket());
-    if(result==ManagementDispatch.Result.SUBMISSION_UNKNOWN)stop();
+    if(result==ManagementDispatch.Result.SUBMISSION_UNKNOWN){stop();alert("GESTION INCERTAINE","Modification ou clôture non confirmée ; vérifier MT5 immédiatement.");}
     main.post(()->Store.log(app,"GESTION "+result,"MT5",plan.action()+" — résultat de réconciliation",""));
    }catch(Exception|LinkageError e){stop();Store.log(app,"ARRÊT MT5","MT5","Erreur de gestion ; vérifier le terminal.","");}
   });}catch(RuntimeException e){stop();Store.log(app,"ARRÊT MT5","MT5","File de gestion saturée.","");}
