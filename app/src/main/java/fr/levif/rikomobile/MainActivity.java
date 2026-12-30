@@ -9,6 +9,7 @@ import org.json.*;
 
 public final class MainActivity extends Activity {
  LinearLayout root; TextView status,journal; EditText symbols,lot,limit,test;
+ private android.os.CancellationSignal vaultDiagnostic;
  @Override public void onCreate(Bundle b){super.onCreate(b);
   ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(20),dp(20),dp(20),dp(32));scroll.addView(root);setContentView(scroll);
   text("RIKO / MOBILE BRIDGE",24);text("3.51.1"+" • TELEGRAM / MT5",14);status=text("",16);
@@ -21,6 +22,16 @@ public final class MainActivity extends Activity {
   button("Enregistrer",()->{if(save())toast("Configuration enregistrée");});
   button("Connexion Telegram directe (expérimentale)",()->{if(save())startActivity(new Intent(this,TdActivity.class));});
   button("MT5 — comptes et activation réelle",()->startActivity(new Intent(this,Mt5Activity.class)));
+  button("Diagnostiquer le coffre (sans identifiants)",()->{
+   try{
+    if(vaultDiagnostic!=null)vaultDiagnostic.cancel();
+    vaultDiagnostic=new android.os.CancellationSignal();
+    LocalVault.authenticate(this,LocalVault.SELF_TEST,true,vaultDiagnostic,()->{
+     try{LocalVault.selfTest(this);toast("COFFRE OK — chiffrement, enregistrement et restauration vérifiés");}
+     catch(Exception e){toast(LocalVault.diagnostic(e));}
+    },this::toast);
+   }catch(Exception e){toast(LocalVault.diagnostic(e));}
+  });
   button("STOP RIKO — arrêter la surveillance",()->{MonitorSession.get(this).close();stopService(new Intent(this,MonitorService.class));refresh();});
   text("Exécution MT5 : "+CandidateExecutionSession.capability(),13);
   text("Clôture partielle",19);
@@ -75,6 +86,7 @@ public final class MainActivity extends Activity {
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handleShare(i);}
  boolean mt5Packaged(){try{Class.forName("fr.levif.mt5bridge.Mt5bridge",false,getClassLoader());return true;}catch(ClassNotFoundException|LinkageError e){return false;}}
  void handleShare(Intent i){if(i!=null&&Intent.ACTION_SEND.equals(i.getAction())&&"text/plain".equals(i.getType())){CharSequence s=i.getCharSequenceExtra(Intent.EXTRA_TEXT);if(s!=null&&s.length()<=3000){test.setText(s);toast("Texte importé — origine non vérifiée");}else toast("Texte absent ou trop long");}}
+ @Override protected void onDestroy(){if(vaultDiagnostic!=null)vaultDiagnostic.cancel();super.onDestroy();}
  @Override protected void onResume(){super.onResume();if(status!=null)refresh();}
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  TextView text(String s,int size){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setPadding(0,dp(9),0,dp(9));root.addView(v);return v;}

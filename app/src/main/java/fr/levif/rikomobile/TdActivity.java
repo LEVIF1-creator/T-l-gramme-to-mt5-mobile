@@ -11,6 +11,7 @@ import android.widget.*;
 public final class TdActivity extends Activity {
  MonitorSession session; LinearLayout root; TextView status,chatList; EditText appId,hash,phone,code,password,channels;
  private static final int VAULT_SAVE=731,VAULT_LOAD=732;
+ private android.os.CancellationSignal vaultAuth;
  final Handler main=new Handler(Looper.getMainLooper());
  final Runnable ticker=new Runnable(){public void run(){refresh();main.postDelayed(this,800);}};
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -40,12 +41,13 @@ public final class TdActivity extends Activity {
   try{
    if(code==VAULT_LOAD&&!LocalVault.exists(this,LocalVault.TELEGRAM)){notice("Aucune clé API enregistrée");return;}
    if(code==VAULT_SAVE){int id=Integer.parseInt(appId.getText().toString().strip());if(id<=0||!hash.getText().toString().strip().matches("[a-fA-F0-9]{32}"))throw new IllegalArgumentException();}
-   if(!LocalVault.request(this,code))notice("Un verrouillage sécurisé du téléphone est nécessaire");
-  }catch(Exception e){notice("Renseigner les clés API ou vérifier le coffre");}
+   if(vaultAuth!=null)vaultAuth.cancel();
+   vaultAuth=new android.os.CancellationSignal();
+   LocalVault.authenticate(this,LocalVault.TELEGRAM,code==VAULT_SAVE,vaultAuth,()->finishVault(code),this::notice);
+  }catch(Exception e){notice(LocalVault.diagnostic(e)+" — vérifier les clés API et le verrouillage");}
  }
- @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
-  super.onActivityResult(requestCode,resultCode,data);
-  if((requestCode!=VAULT_SAVE&&requestCode!=VAULT_LOAD)||resultCode!=RESULT_OK)return;
+ private void finishVault(int requestCode){
+  if(isFinishing()||isDestroyed())return;
   try{
    if(requestCode==VAULT_SAVE){
     int id=Integer.parseInt(appId.getText().toString().strip());String secret=hash.getText().toString().strip();
@@ -71,6 +73,7 @@ public final class TdActivity extends Activity {
  }
  void refresh(){if(status!=null)status.setText(session.status+"\nService Android : "+(MonitorService.running?"actif":"arrêté")+"\nSurveillance : "+(session.active()?"active":"arrêtée")+"\nMT5 : "+CandidateExecutionSession.get(this).state());if(chatList!=null)chatList.setText(session.chats.isBlank()?"Liste disponible après connexion.":session.chats);}
  @Override protected void onResume(){super.onResume();main.removeCallbacks(ticker);main.post(ticker);}
+ @Override protected void onDestroy(){if(vaultAuth!=null)vaultAuth.cancel();super.onDestroy();}
  @Override protected void onPause(){main.removeCallbacks(ticker);super.onPause();}
  TextView text(String s,int size){TextView v=new TextView(this);v.setTextSize(size);v.setText(s);root.addView(v);return v;}
  EditText edit(String hint,boolean secret){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setSaveEnabled(false);e.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);if(secret)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);root.addView(e);return e;}

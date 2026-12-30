@@ -20,7 +20,7 @@ import javax.crypto.spec.GCMParameterSpec;
  * No cloud, no backup, no activation flags, no automatic connections. Never logs secrets.
  */
 final class LocalVault {
- static final String TELEGRAM="telegram", REAL_MT5="mt5_real";
+ static final String TELEGRAM="telegram", REAL_MT5="mt5_real", SELF_TEST="diagnostic";
  private LocalVault(){}
  /** Display categories only; exception messages may contain sensitive implementation details. */
  static String diagnostic(Exception e){
@@ -35,15 +35,27 @@ final class LocalVault {
   if(e instanceof IllegalArgumentException)return "INPUT — formulaire incomplet ou invalide";
   return "STORAGE — accès au coffre non confirmé";
  }
- static boolean request(Activity a,int code){
+ /** Prepare the key before prompting. Never silently replace a lost key for existing ciphertext. */
+ static void authenticate(Activity a,String slot,boolean create,android.os.CancellationSignal cancellation,Runnable success,java.util.function.Consumer<String> failure)throws Exception{
   KeyguardManager km=a.getSystemService(KeyguardManager.class);
-  if(km==null||!km.isDeviceSecure())return false;
-  Intent i=km.createConfirmDeviceCredentialIntent("Coffre RIKO","Confirmer le verrouillage de cet appareil");
-  if(i==null)return false;
-  a.startActivityForResult(i,code);return true;
+  if(km==null||!km.isDeviceSecure())throw new IllegalStateException("Secure screen lock required");
+  key(slot,create&&!exists(a,slot));
+  var prompt=new android.hardware.biometrics.BiometricPrompt.Builder(a)
+    .setTitle("Coffre RIKO")
+    .setSubtitle("Confirmer le verrouillage du téléphone")
+    .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+    .build();
+  prompt.authenticate(cancellation,a.getMainExecutor(),new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
+   @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult result){
+    if(!a.isFinishing()&&!a.isDestroyed()&&!cancellation.isCanceled())success.run();
+   }
+   @Override public void onAuthenticationError(int code,CharSequence message){
+    if(!a.isFinishing()&&!a.isDestroyed()&&!cancellation.isCanceled())failure.accept("AUTH — confirmation interrompue ou refusée ("+code+")");
+   }
+  });
  }
  private static String alias(String slot){
-  if(!TELEGRAM.equals(slot)&&!REAL_MT5.equals(slot))throw new IllegalArgumentException();
+  if(!TELEGRAM.equals(slot)&&!REAL_MT5.equals(slot)&&!SELF_TEST.equals(slot))throw new IllegalArgumentException();
   return "riko.vault.v1."+slot;
  }
  private static SharedPreferences prefs(Context c){return c.getSharedPreferences("riko_encrypted_vault_v1",Context.MODE_PRIVATE);}
@@ -67,10 +79,17 @@ final class LocalVault {
   try{
    if(data.length>16384)throw new IllegalArgumentException();
    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-   cipher.init(Cipher.ENCRYPT_MODE,key(slot,true));
+   cipher.init(Cipher.ENCRYPT_MODE,key(slot,false));
    cipher.updateAAD(alias(slot).getBytes(StandardCharsets.UTF_8));
    byte[] encrypted=cipher.doFinal(data);
    JSONObject record=new JSONObject().put("v",1).put("iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)).put("data",Base64.encodeToString(encrypted,Base64.NO_WRAP));
+   // Verify the exact encrypted payload before committing it, preserving the previous record on failure.
+   Cipher verify=Cipher.getInstance("AES/GCM/NoPadding");
+   verify.init(Cipher.DECRYPT_MODE,key(slot,false),new GCMParameterSpec(128,cipher.getIV()));
+   verify.updateAAD(alias(slot).getBytes(StandardCharsets.UTF_8));
+   byte[] check=verify.doFinal(encrypted);
+   try{if(!java.security.MessageDigest.isEqual(data,check))throw new IllegalStateException("Vault verification failed");}
+   finally{java.util.Arrays.fill(check,(byte)0);}
    if(!prefs(c).edit().putString(slot,record.toString()).commit())throw new IllegalStateException("Vault write failed");
   }finally{java.util.Arrays.fill(data,(byte)0);}
  }
@@ -88,6 +107,14 @@ final class LocalVault {
   byte[] plain=cipher.doFinal(encrypted);
   try{return new JSONObject(new String(plain,StandardCharsets.UTF_8));}
   finally{java.util.Arrays.fill(plain,(byte)0);}
+ }
+ static void selfTest(Context c)throws Exception{
+  // Isolated diagnostic record: no real account data, no session activation.
+  String nonce=java.util.UUID.randomUUID().toString();
+  try{
+   save(c,SELF_TEST,new JSONObject().put("nonce",nonce));
+   if(!nonce.equals(load(c,SELF_TEST).getString("nonce")))throw new IllegalStateException("Round trip failed");
+  }finally{clear(c,SELF_TEST);}
  }
  static void clear(Context c,String slot)throws Exception{
   String name=alias(slot);

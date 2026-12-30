@@ -12,6 +12,7 @@ import java.lang.reflect.*;
 public final class Mt5Activity extends Activity {
  LinearLayout root; TextView status,result,qualificationResult; EditText login,password,server,host; RadioGroup profile; Button refresh,preflight,discover,probe,qualification; EditText spread,deviation;
  private static final int VAULT_SAVE=741,VAULT_LOAD=742;
+ private android.os.CancellationSignal vaultAuth;
  private int realProfileId;
  private EditText trading,total,points,dailyLoss,dailyCurrency;
  private RadioGroup executionMode,fillingMode;
@@ -133,12 +134,13 @@ public final class Mt5Activity extends Activity {
    if(profile.getCheckedRadioButtonId()!=realProfileId){notice("Sélectionner le profil RÉEL");return;}
    if(code==VAULT_SAVE)vaultForm();
    if(code==VAULT_LOAD&&!LocalVault.exists(this,LocalVault.REAL_MT5)){notice("Aucun profil réel enregistré");return;}
-   if(!LocalVault.request(this,code))notice("Un verrouillage sécurisé du téléphone est nécessaire");
-  }catch(Exception e){notice("Renseigner le profil réel complet et les limites avant la sauvegarde");}
+   if(vaultAuth!=null)vaultAuth.cancel();
+   vaultAuth=new android.os.CancellationSignal();
+   LocalVault.authenticate(this,LocalVault.REAL_MT5,code==VAULT_SAVE,vaultAuth,()->finishVault(code),this::notice);
+  }catch(Exception e){notice(LocalVault.diagnostic(e)+" — vérifier le profil et le verrouillage");}
  }
- @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data){
-  super.onActivityResult(requestCode,resultCode,data);
-  if((requestCode!=VAULT_SAVE&&requestCode!=VAULT_LOAD)||resultCode!=RESULT_OK||profile.getCheckedRadioButtonId()!=realProfileId)return;
+ private void finishVault(int requestCode){
+  if(isFinishing()||isDestroyed()||profile.getCheckedRadioButtonId()!=realProfileId)return;
   try{
    if(requestCode==VAULT_SAVE){
     LocalVault.save(this,LocalVault.REAL_MT5,vaultForm());notice("Profil réel chiffré sur cet appareil");
@@ -227,5 +229,5 @@ public final class Mt5Activity extends Activity {
   }catch(Exception|LinkageError e){finishAttempt(attempt,"Diagnostic indisponible","Vérifier le serveur et le réseau.");}});
  }
  void finishAttempt(int n,String s,String r){runOnUiThread(()->{if(!closed&&n==generation){status.setText(s);result.setText(r);busy(false);}});}
- @Override protected void onDestroy(){closed=true;generation++;worker.shutdownNow();super.onDestroy();}
+ @Override protected void onDestroy(){if(vaultAuth!=null)vaultAuth.cancel();closed=true;generation++;worker.shutdownNow();super.onDestroy();}
 }
