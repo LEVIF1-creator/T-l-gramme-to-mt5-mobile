@@ -119,6 +119,11 @@ final class CandidateExecutionSession {
    });
   }catch(RuntimeException e){stop();Store.log(app,"ARRÊT MT5","MT5","File saturée ; vérifier les signaux non traités.","");}
  }
+ private static boolean confirmedClosed(String token,ExecutionJournal.OpeningContext source,ExecutionLifecycle.Entry entry)throws Exception{
+  if(entry==null||source==null||entry.state()!=ExecutionLifecycle.State.OPEN)return false;
+  return Boolean.TRUE.equals(bridge().getMethod("reconcileClosed",String.class,String.class,String.class,String.class,long.class,long.class)
+    .invoke(null,token,source.id(),source.symbol(),source.side(),Long.parseLong(entry.brokerTicket()),source.received()));
+ }
  private static ManagementPlan.Evidence reconcile(String token,ExecutionJournal.OpeningContext source,ExecutionLifecycle.Entry entry)throws Exception{
   if(source==null||entry==null||(!entry.state().equals(ExecutionLifecycle.State.ACKNOWLEDGED)&&!entry.state().equals(ExecutionLifecycle.State.OPEN)))return null;
   long ticket=Long.parseLong(entry.brokerTicket());
@@ -176,14 +181,25 @@ final class CandidateExecutionSession {
      if(epoch!=generation||dispatcher!=d||!worker.getQueue().isEmpty())return;
      var proof=reconcile(token,source,db.entry(source.id(),key));
      if(epoch!=generation||dispatcher!=d)return;
-     if(proof==null){Store.log(app,"AUDIT NON CONCLUANT","MT5","Position absente ou non confirmée ; une clôture normale est possible.","");continue;}
+     if(proof==null){
+      var entry=db.entry(source.id(),key);
+      if(confirmedClosed(token,source,entry)&&epoch==generation&&dispatcher==d){
+       db.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_CLOSED,entry.brokerTicket());
+       Store.log(app,"CLÔTURE CONFIRMÉE PAR HISTORIQUE","MT5","Ticket "+entry.brokerTicket()+" — position absente et volumes d’ouverture/clôture concordants.","");
+      }else if(epoch==generation&&dispatcher==d){
+       d.stop();state="OUVERTURES BLOQUÉES — AUDIT NON CONCLUANT";
+       alert("AUDIT NON CONCLUANT","Position non confirmée et historique insuffisant. Aucun renvoi ; vérifier MT5.");
+       return;
+      }
+      continue;
+     }
      if(proof.sl().signum()<=0||proof.tp().signum()<=0){
       d.stop();state="OUVERTURES BLOQUÉES — PROTECTION ABSENTE";
       alert("PROTECTION ABSENTE","Position RIKO identifiée sans SL ou TP ; vérifier MT5.");
       return;
      }
     }
-   }catch(Exception|LinkageError e){if(epoch==generation&&dispatcher==d)Store.log(app,"AUDIT INDISPONIBLE","MT5","Lecture courtier non concluante.","");}
+   }catch(Exception|LinkageError e){if(epoch==generation&&dispatcher==d){d.stop();state="OUVERTURES BLOQUÉES — AUDIT INDISPONIBLE";alert("AUDIT INDISPONIBLE","Lecture courtier non concluante ; aucune nouvelle ouverture.");}}
    finally{auditPending.set(false);}
   });}catch(RuntimeException e){auditPending.set(false);}
  }
