@@ -37,18 +37,20 @@ func pendingTerminal(positions []mtapi.Position,pending []mtapi.RikoPendingEvide
    if !ok||d.Ticket<=0||seen[d.Ticket]||d.Position!=order.PositionID||d.Symbol!=symbol||d.Type!=expected||d.Entry!=mtapi.DealEntryIn||d.Time.Before(from)||d.Time.After(to)||v>units-filled{return unknown}
    seen[d.Ticket]=true;filled+=v
   }
-  if filled==units{return "FILLED_HISTORY_CONFIRMED"}
+  if filled==units{
+   if id,ok:=openingHistoryIdentity(deals,source,symbol,side,ticket,from,to);ok&&id==order.PositionID{return "FILLED_HISTORY_CONFIRMED"}
+  }
  }
  return unknown
 }
 // A historic fill does not necessarily mean a currently open position.
-// For the existing management/closure contract only promote if the order
-// ticket, history position ID and readable position ticket all agree.
+// Keep the opening order ticket as the management identifier, according to
+// the pinned connector contract. A distinct history ID is not a new order ticket.
 func pendingFilledPosition(positions []mtapi.Position,history []mtapi.RikoHistoryOrderEvidence,source,symbol,side string,ticket int64,volume,sl,tp float64)(openingEvidence,int64){
  absent:=openingEvidence{State:"UNCONFIRMED"}
  var positionID int64
  for _,o:=range history{if o.Ticket==ticket{positionID=o.PositionID}}
- if positionID!=ticket{return absent,positionID}
+ if positionID<=0{return absent,positionID}
  // Do not infer ownership of netted or competing exposure.
  for _,p:=range positions{if p.Symbol==symbol&&p.Ticket!=ticket{return absent,positionID}}
  proof,e:=findOwnedPosition(positions,source,symbol,side,ticket)
@@ -77,7 +79,9 @@ func ReconcilePendingTerminal(token,source,symbol,side,kind string,ticket int64,
  var proof openingEvidence
  if state=="FILLED_HISTORY_CONFIRMED"{
   proof,positionID=pendingFilledPosition(pos,history,source,symbol,side,ticket,volume,sl,tp)
-  if proof.State=="OPEN_CONFIRMED"{state="FILLED_POSITION_CONFIRMED"}
+  if proof.State=="OPEN_CONFIRMED"{
+   if positionID==ticket{state="FILLED_POSITION_CONFIRMED"}else{state="FILLED_DISTINCT_HISTORY_ID_CONFIRMED"}
+  }
  }
  raw,e:=json.Marshal(struct{State string `json:"state"`;Ticket int64 `json:"ticket"`;PositionID int64 `json:"position_id"`;Position openingEvidence `json:"position"`}{state,ticket,positionID,proof});return string(raw),e
 }
