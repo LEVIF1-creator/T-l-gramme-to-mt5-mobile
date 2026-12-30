@@ -101,6 +101,7 @@ func TestUncertainSubmission(t *testing.T){
 
 type liveGuardFake struct{ *fakeTrade; pending []mtapi.RikoPendingEvidence; pendingErr error }
 func(f *liveGuardFake) RikoReadPendingEvidence(context.Context)([]mtapi.RikoPendingEvidence,error){return f.pending,f.pendingErr}
+func(f *liveGuardFake) RikoReadTradingEvidence(context.Context)([]mtapi.Position,[]mtapi.RikoPendingEvidence,error){return f.positions,f.pending,f.pendingErr}
 func TestLivePilotAdmission(t *testing.T){
  if _,e:=StartExecution("","","","","","{}");e==nil{t.Fatal("missing explicit consent accepted")}
  if _,e:=SubmitExecution("unarmed","{}");e==nil{t.Fatal("unarmed order admitted")}
@@ -117,4 +118,30 @@ func TestLivePilotAdmission(t *testing.T){
    if name=="valid"{if e!=nil||o.state!="ACKNOWLEDGED"||f.calls!=1{t.Fatal("valid live pilot refused")}}else if e==nil||o.state!="NOT_SENT"||f.calls!=0{t.Fatal("unsafe live pilot admitted")}
   })
  }
+}
+
+func TestExplicitPendingAdmission(t *testing.T){
+ for _,x:=range []struct{kind,side,method string;entry,sl,tp float64}{
+ {"LIMIT","BUY","BUY_LIMIT",1.099,1.095,1.11},
+ {"LIMIT","SELL","SELL_LIMIT",1.101,1.11,1.095},
+ {"STOP","BUY","BUY_STOP",1.101,1.095,1.11},
+ {"STOP","SELL","SELL_STOP",1.099,1.11,1.095},
+ }{t.Run(x.method,func(t *testing.T){
+  for _,scenario:=range []string{"authorized","not authorized","invalid precision","missing book","existing pending","wrong quote side","expired"}{
+   f,b,i:=fixture();f.positions=nil;f.orders=nil;f.spec.Point=.0001;f.spec.Digits=4
+   b.livePilot=true;b.maxTotalLots=.03;b.allowPendingGTC=true
+   i.kind=x.kind;i.side=x.side;i.entry=x.entry;i.sl=x.sl;i.tp=x.tp
+   g:=&liveGuardFake{fakeTrade:f}
+   switch scenario{
+    case "not authorized":b.allowPendingGTC=false
+    case "invalid precision":i.sl+=.00001
+    case "missing book":g.pendingErr=errors.New("missing")
+    case "existing pending":g.pending=[]mtapi.RikoPendingEvidence{{Symbol:i.symbol,RemainingRaw:1000000}}
+    case "wrong quote side":if i.kind=="LIMIT"{if i.side=="BUY"{i.entry=1.102}else{i.entry=1.098}}else{if i.side=="BUY"{i.entry=1.098}else{i.entry=1.102}}
+    case "expired":i.timestamp=time.Now().Add(-time.Hour)
+   }
+   o,e:=brokerExecute(context.Background(),g,b,i)
+   if scenario=="authorized"{if e!=nil||o.state!="ACKNOWLEDGED"||f.calls!=1||f.method!=x.method{t.Fatalf("%+v %v %s",o,e,f.method)}}else if e==nil||o.state!="NOT_SENT"||f.calls!=0{t.Fatalf("unsafe pending admitted: %s %+v %v",scenario,o,e)}
+  }
+ })}
 }

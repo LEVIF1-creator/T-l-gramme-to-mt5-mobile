@@ -119,8 +119,10 @@ func StartExecution(login,password,server,endpoint,group,policy string)(string,e
   Execution string `json:"execution"`
   DailyLossCap float64 `json:"daily_loss_cap"`
   DailyLossCurrency string `json:"daily_loss_currency"`
+  PendingGTCConsent string `json:"pending_gtc_consent"`
  }
  if len(policy)>2048||json.Unmarshal([]byte(policy),&p)!=nil||p.Consent!="RIKO_V330_REAL_OPT_IN"||!positive(p.MaxLots)||!positive(p.MaxTotalLots)||p.MaxTotalLots<p.MaxLots||!positive(p.MaxSpread)||!positive(p.MaxDeviation)||p.DeviationPoints==0|| (p.Filling!="IOC"&&p.Filling!="FOK"){return "",errors.New("explicit account and limits required")}
+ if p.PendingGTCConsent!=""&&p.PendingGTCConsent!="RIKO_PENDING_GTC_OPT_IN"{return "",errors.New("invalid pending authorization")}
  if p.DailyLossCap<0||(p.DailyLossCap!=0&&!positive(p.DailyLossCap)){return "",errors.New("invalid daily loss threshold")}
  cfg,err:=config(login,password,server,endpoint,"REAL_READ_ONLY")
  if err!=nil{return "",err}
@@ -138,7 +140,7 @@ func StartExecution(login,password,server,endpoint,group,policy string)(string,e
  a,err:=c.Account(ctx)
  if err!=nil||!verifyAccount(a,cfg)||a.Group==""||(group!=""&&group!=a.Group){c.Close();return "",errors.New("account or group mismatch")}
  if p.DailyLossCap>0&&(len(p.DailyLossCurrency)!=3||a.Currency!=p.DailyLossCurrency){c.Close();return "",errors.New("daily loss currency mismatch")}
- b:=demoBinding{login:int64(cfg.Login),server:a.Server,group:a.Group,maxLots:p.MaxLots,maxSpread:p.MaxSpread,maxDeviation:p.MaxDeviation,deviationPoints:p.DeviationPoints,verified:true,livePilot:true,maxTotalLots:p.MaxTotalLots,fillingIOC:p.Filling=="IOC",dailyLossCap:p.DailyLossCap,dailyLossCurrency:p.DailyLossCurrency}
+ b:=demoBinding{login:int64(cfg.Login),server:a.Server,group:a.Group,maxLots:p.MaxLots,maxSpread:p.MaxSpread,maxDeviation:p.MaxDeviation,deviationPoints:p.DeviationPoints,verified:true,livePilot:true,maxTotalLots:p.MaxTotalLots,fillingIOC:p.Filling=="IOC",dailyLossCap:p.DailyLossCap,dailyLossCurrency:p.DailyLossCurrency,allowPendingGTC:p.PendingGTCConsent=="RIKO_PENDING_GTC_OPT_IN"}
  if err!=nil||!verifyAccount(a,cfg)||!accountMatches(a,b){c.Close();return "",errors.New("account or group mismatch")}
  session:=newExecutionSession(c,b)
  session.freshRead=func(ctx context.Context)(positionReader,func(),error){

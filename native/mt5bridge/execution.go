@@ -44,6 +44,7 @@ type demoBinding struct {
  fillingIOC bool
  dailyLossCap float64
  dailyLossCurrency string
+ allowPendingGTC bool
 }
 
 type tradeIntent struct {
@@ -92,11 +93,15 @@ func brokerExecute(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent
   if i.ticket!=0||!positive(i.volume)||i.volume>b.maxLots||!validLevels(i.side,i.entry,i.sl,i.tp){return refused,errors.New("opening parameters invalid")}
   if i.kind!="MARKET"&&i.kind!="LIMIT"&&i.kind!="STOP"{return refused,errors.New("order kind invalid")}
   if b.livePilot {
-   if i.kind!="MARKET"{return refused,errors.New("pending orders not supported in this pilot")}
+   if i.kind!="MARKET"&&!b.allowPendingGTC{return refused,errors.New("pending GTC authorization required")}
    if e:=checkLiveExposure(ctx,c,b,i);e!=nil{return refused,e}
    if e:=dailyLossAdmission(ctx,c,b,a,time.Now());e!=nil{return refused,e}
   }
   if !openingSizeAllowed(ctx,c,i.symbol,i.side,i.volume){return refused,errors.New("fresh broker volume rules or instrument trade mode unavailable or incompatible")}
+  if b.livePilot&&i.kind!="MARKET"{
+   spec,_,ok:=readVolumeRules(ctx,c,i.symbol)
+   if !ok||!pendingPricePrecision(spec,i){return refused,errors.New("pending price precision unavailable or incompatible")}
+  }
   q,err:=c.SubscribeQuote(ctx,i.symbol);if err!=nil||q.Symbol!=i.symbol||!fresh(q.Time,5*time.Second)||!positive(q.Bid)||!positive(q.Ask)||q.Ask<q.Bid||q.Ask-q.Bid>b.maxSpread{return refused,errors.New("quote invalid")}
   buy:=i.side=="BUY";price:=q.Bid;if buy{price=q.Ask}
   if i.kind=="MARKET"{
@@ -161,9 +166,8 @@ type strictPendingReader interface {
 // an explicit user cap across account positions and pending orders.
 func checkLiveExposure(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent)error{
  if !positive(b.maxTotalLots){return errors.New("total volume limit absent")}
- positions,e:=c.Positions(ctx);if e!=nil{return errors.New("position book unavailable")}
- p,ok:=c.(strictPendingReader);if !ok{return errors.New("pending book unavailable")}
- orders,e:=p.RikoReadPendingEvidence(ctx);if e!=nil{return errors.New("pending book unavailable")}
+ book,ok:=c.(strictPendingSnapshot);if !ok{return errors.New("strict trading book unavailable")}
+ positions,orders,e:=book.RikoReadTradingEvidence(ctx);if e!=nil||ctx.Err()!=nil{return errors.New("trading book unavailable")}
  total:=i.volume
  for _,v:=range positions {
   if v.Symbol==i.symbol{return errors.New("existing same-symbol position; netting protection")}
@@ -177,4 +181,13 @@ func checkLiveExposure(ctx context.Context,c tradeClient,b demoBinding,i tradeIn
  }
  if !positive(total)||total>b.maxTotalLots+1e-9{return errors.New("total volume cap exceeded")}
  return nil
+}
+
+func pendingPricePrecision(spec mtapi.Symbol,i tradeIntent)bool{
+ if !positive(spec.Point)||spec.Digits<0||spec.Digits>10{return false}
+ for _,price:=range []float64{i.entry,i.sl,i.tp}{
+  n:=price/spec.Point
+  if !positive(n)||n>1e14||math.Abs(n-math.Round(n))>1e-5{return false}
+ }
+ return true
 }
