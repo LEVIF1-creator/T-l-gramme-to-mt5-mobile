@@ -27,7 +27,10 @@ public final class PendingJournalPolicyTest{
   var filled=advance(e,PendingJournalPolicy.transition(e,77,"FILLED_HISTORY_CONFIRMED"),account,"77");
   check(filled.state()==State.FILLED_UNRECONCILED&&!maySubmit(filled)&&requiresReconciliation(filled));
   check(PendingJournalPolicy.transition(filled,77,"PENDING_PROTECTED")==null);
-  try{advance(filled,Evidence.BROKER_OPEN,account,"88");throw new AssertionError("wrong position identity accepted");}catch(IllegalStateException expected){n++;}
+  check(PendingJournalPolicy.transition(filled,88,"FILLED_POSITION_CONFIRMED")==null);
+  var opened=advance(filled,PendingJournalPolicy.transition(filled,77,"FILLED_POSITION_CONFIRMED"),account,"77");
+  check(opened.state()==State.OPEN&&!maySubmit(opened));
+  try{advance(filled,Evidence.BROKER_OPEN,account,"88");throw new AssertionError("wrong position identity accepted");}catch(IllegalArgumentException expected){n++;}
   System.out.println("PendingJournalPolicy: "+n+" checks passed — no broker access");
  }
 }

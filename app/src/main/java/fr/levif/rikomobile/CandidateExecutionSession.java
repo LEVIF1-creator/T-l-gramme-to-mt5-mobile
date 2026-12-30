@@ -242,20 +242,25 @@ final class CandidateExecutionSession {
      .invoke(null,token,source.id(),source.symbol(),source.side(),expected.kind(),ticket,expected.entry().doubleValue(),expected.volume().doubleValue(),expected.sl().doubleValue(),expected.tp().doubleValue()));
    if(epoch!=generation)return false;
    String observation=proof.optString("state");
-   if("PENDING_PROTECTED".equals(observation)&&proof.optLong("ticket")==ticket){
+   if("PENDING_PROTECTED".equals(observation)&&proof.optLong("ticket")==ticket&&entry.state()!=ExecutionLifecycle.State.FILLED_UNRECONCILED){
     var event=PendingJournalPolicy.transition(entry,ticket,observation);
     if(event!=null)db.advance(entry.id(),key,event,entry.brokerTicket());
     continue;
    }
-   JSONObject terminal=new JSONObject((String)bridge().getMethod("reconcilePendingTerminal",String.class,String.class,String.class,String.class,String.class,long.class,double.class,double.class,long.class)
-     .invoke(null,token,source.id(),source.symbol(),source.side(),expected.kind(),ticket,expected.entry().doubleValue(),expected.volume().doubleValue(),source.received()));
+   JSONObject terminal=new JSONObject((String)bridge().getMethod("reconcilePendingTerminal",String.class,String.class,String.class,String.class,String.class,long.class,double.class,double.class,double.class,double.class,long.class)
+     .invoke(null,token,source.id(),source.symbol(),source.side(),expected.kind(),ticket,expected.entry().doubleValue(),expected.volume().doubleValue(),expected.sl().doubleValue(),expected.tp().doubleValue(),source.received()));
    if(epoch!=generation)return false;
    observation=terminal.optString("state");
+   if("FILLED_POSITION_CONFIRMED".equals(observation)){
+    JSONObject position=terminal.optJSONObject("position");
+    if(terminal.optLong("position_id")!=ticket||position==null||position.optLong("ticket")!=ticket||!source.symbol().equals(position.optString("symbol"))||!source.side().equals(position.optString("side"))){safe=false;continue;}
+   }
    var event=PendingJournalPolicy.transition(entry,terminal.optLong("ticket"),observation);
    if(event!=null){
     db.advance(entry.id(),key,event,entry.brokerTicket());
     Store.log(app,"ORDRE DIFFÉRÉ — "+observation,"MT5","Ticket "+ticket+" ; preuve historique.","");
     if(event==ExecutionLifecycle.Evidence.BROKER_FILLED_HISTORY)safe=false;
+    if(event==ExecutionLifecycle.Evidence.BROKER_OPEN)Store.log(app,"POSITION ISSUE D’UN ORDRE DIFFÉRÉ","MT5","Ticket "+ticket+" confirmé par historique et position protégée.","");
    }else safe=false;
   }
   return safe;

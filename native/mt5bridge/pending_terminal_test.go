@@ -23,3 +23,20 @@ func TestPendingTerminal(t *testing.T){
  if prove(nil,nil,[]mtapi.Deal{d},[]mtapi.RikoHistoryOrderEvidence{x})!="FILLED_HISTORY_CONFIRMED"{t.Fatal("filled order history not confirmed")}
  if prove(nil,nil,nil,[]mtapi.RikoHistoryOrderEvidence{x})!="UNCONFIRMED"||prove(nil,nil,[]mtapi.Deal{d,d},[]mtapi.RikoHistoryOrderEvidence{x})!="UNCONFIRMED"{t.Fatal("missing or duplicate fill accepted")}
 }
+
+func TestPendingFilledPosition(t *testing.T){
+ source:=strings.Repeat("a",64)
+ pos:=mtapi.Position{Ticket:77,Symbol:"XAUUSD.s",Type:mtapi.TypeBuy,Volume:.01,Price:3000,SL:2990,TP:3010,Comment:"RIKO-"+source[:20]}
+ h:=mtapi.RikoHistoryOrderEvidence{Ticket:77,PositionID:77}
+ check:=func(p []mtapi.Position,o mtapi.RikoHistoryOrderEvidence)bool{
+  proof,_:=pendingFilledPosition(p,[]mtapi.RikoHistoryOrderEvidence{o},source,pos.Symbol,"BUY",77,.01,2990,3010)
+  return proof.State=="OPEN_CONFIRMED"
+ }
+ if !check([]mtapi.Position{pos},h){t.Fatal("matching position not confirmed")}
+ bad:=h;bad.PositionID=88
+ if check([]mtapi.Position{pos},bad)||check(nil,h)||check([]mtapi.Position{pos,pos},h){t.Fatal("ambiguous fill promoted")}
+ for _,change:=range []func(*mtapi.Position){
+  func(p *mtapi.Position){p.Comment="manual"},func(p *mtapi.Position){p.Volume=.02},func(p *mtapi.Position){p.SL=0},func(p *mtapi.Position){p.TP=0},func(p *mtapi.Position){p.Type=mtapi.TypeSell},
+ }{p:=pos;change(&p);if check([]mtapi.Position{p},h){t.Fatal("incorrect position promoted")}}
+ if check([]mtapi.Position{pos,{Ticket:88,Symbol:pos.Symbol}},h){t.Fatal("competing position promoted")}
+}

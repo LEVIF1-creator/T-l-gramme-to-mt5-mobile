@@ -31,6 +31,7 @@ public final class ExecutionLifecycle {
    case SUBMISSION_UNKNOWN -> switch(event){case BROKER_ACK -> State.ACKNOWLEDGED;case BROKER_OPEN -> State.OPEN;case BROKER_CLOSED -> State.CLOSED;case BROKER_REJECT -> State.REJECTED;default -> null;};
    case ACKNOWLEDGED -> switch(event){case BROKER_OPEN -> State.OPEN;case BROKER_CLOSED -> State.CLOSED;case BROKER_CANCEL -> State.CANCELLED;case BROKER_PENDING -> State.PENDING;case BROKER_EXPIRE -> State.EXPIRED;case BROKER_FILLED_HISTORY -> State.FILLED_UNRECONCILED;default -> null;};
    case PENDING -> switch(event){case BROKER_OPEN -> State.OPEN;case BROKER_CANCEL -> State.CANCELLED;case BROKER_EXPIRE -> State.EXPIRED;case BROKER_FILLED_HISTORY -> State.FILLED_UNRECONCILED;default -> null;};
+   case FILLED_UNRECONCILED -> event==Evidence.BROKER_OPEN?State.OPEN:null;
    case OPEN -> event==Evidence.BROKER_CLOSED?State.CLOSED:null;
    default -> null;
   };

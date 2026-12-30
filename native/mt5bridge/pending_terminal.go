@@ -41,10 +41,24 @@ func pendingTerminal(positions []mtapi.Position,pending []mtapi.RikoPendingEvide
  }
  return unknown
 }
+// A historic fill does not necessarily mean a currently open position.
+// For the existing management/closure contract only promote if the order
+// ticket, history position ID and readable position ticket all agree.
+func pendingFilledPosition(positions []mtapi.Position,history []mtapi.RikoHistoryOrderEvidence,source,symbol,side string,ticket int64,volume,sl,tp float64)(openingEvidence,int64){
+ absent:=openingEvidence{State:"UNCONFIRMED"}
+ var positionID int64
+ for _,o:=range history{if o.Ticket==ticket{positionID=o.PositionID}}
+ if positionID!=ticket{return absent,positionID}
+ // Do not infer ownership of netted or competing exposure.
+ for _,p:=range positions{if p.Symbol==symbol&&p.Ticket!=ticket{return absent,positionID}}
+ proof,e:=findOwnedPosition(positions,source,symbol,side,ticket)
+ if e!=nil||proof.State!="OPEN_CONFIRMED"||!sameLevel(proof.Volume,volume)||!sameLevel(proof.SL,sl)||!sameLevel(proof.TP,tp){return absent,positionID}
+ return proof,positionID
+}
 type strictTerminalHistory interface{
  RikoReadHistoryOrderEvidence(context.Context,time.Time,time.Time)([]mtapi.Deal,[]mtapi.RikoHistoryOrderEvidence,error)
 }
-func ReconcilePendingTerminal(token,source,symbol,side,kind string,ticket int64,entry,volume float64,receivedAt int64)(string,error){
+func ReconcilePendingTerminal(token,source,symbol,side,kind string,ticket int64,entry,volume,sl,tp float64,receivedAt int64)(string,error){
  s,e:=activeSession(token);if e!=nil{return "",e}
  from:=time.UnixMilli(receivedAt).Add(-time.Minute);now:=time.Now()
  if receivedAt<=0||from.After(now)||now.Sub(from)>30*24*time.Hour{return "",errors.New("historical interval not qualified")}
@@ -59,5 +73,11 @@ func ReconcilePendingTerminal(token,source,symbol,side,kind string,ticket int64,
  pos,orders,e:=book.RikoReadTradingEvidence(ctx);if e!=nil{return "",e}
  deals,history,e:=hist.RikoReadHistoryOrderEvidence(ctx,from,now);if e!=nil||ctx.Err()!=nil{return "",errors.New("history unavailable")}
  state:=pendingTerminal(pos,orders,deals,history,source,symbol,side,kind,ticket,entry,volume,from,now)
- raw,e:=json.Marshal(struct{State string `json:"state"`;Ticket int64 `json:"ticket"`}{state,ticket});return string(raw),e
+ var positionID int64
+ var proof openingEvidence
+ if state=="FILLED_HISTORY_CONFIRMED"{
+  proof,positionID=pendingFilledPosition(pos,history,source,symbol,side,ticket,volume,sl,tp)
+  if proof.State=="OPEN_CONFIRMED"{state="FILLED_POSITION_CONFIRMED"}
+ }
+ raw,e:=json.Marshal(struct{State string `json:"state"`;Ticket int64 `json:"ticket"`;PositionID int64 `json:"position_id"`;Position openingEvidence `json:"position"`}{state,ticket,positionID,proof});return string(raw),e
 }
