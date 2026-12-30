@@ -20,9 +20,14 @@ type managementClient interface {
 type freshManagementClient func(context.Context)(managementClient,func(),error)
 
 func sameLevel(a,b float64)bool{return positive(a)&&positive(b)&&math.Abs(a-b)<=1e-8}
-func confirmManagement(ctx context.Context,c managementClient,b demoBinding,i tradeIntent,original string,before openingEvidence,o tradeOutcome)(bool,error){
+func confirmManagement(ctx context.Context,c managementClient,b demoBinding,i tradeIntent,original string,before openingEvidence,o tradeOutcome,historyID int64)(bool,error){
  a,e:=c.Account(ctx);if e!=nil||!accountMatches(a,b){return false,errors.New("account mismatch")}
- positions,e:=c.Positions(ctx);if e!=nil{return false,e}
+ var positions []mtapi.Position
+ if b.livePilot{
+  strict,ok:=c.(strictClosureReader);if !ok{return false,errors.New("strict position evidence unavailable")}
+  positions,e=strict.RikoReadPositionEvidence(ctx)
+ }else{positions,e=c.Positions(ctx)}
+ if e!=nil{return false,e}
  switch i.action{
  case "MODIFY","BREAK_EVEN":
   p,e:=findOwnedPosition(positions,original,i.symbol,i.side,i.ticket)
@@ -36,6 +41,13 @@ func confirmManagement(ctx context.Context,c managementClient,b demoBinding,i tr
   }else{
    p,e:=findOwnedPosition(positions,original,i.symbol,i.side,i.ticket)
    if e!=nil||p.State!="OPEN_CONFIRMED"||!sameLevel(p.Volume,before.Volume-i.volume)||!sameLevel(p.SL,before.SL)||!sameLevel(p.TP,before.TP){return false,e}
+  }
+  if b.livePilot{
+   strict,ok:=c.(strictClosureReader);if !ok{return false,errors.New("strict deal evidence unavailable")}
+   from,to:=i.timestamp.Add(-time.Minute),time.Now()
+   deals,e:=strict.RikoReadDealEvidence(ctx,from,to);if e!=nil{return false,e}
+   expected:=before.Volume;if i.action=="PARTIAL"{expected=i.volume}
+   return confirmHistoricalClose(deals,i,historyID,o.ticket,expected,from,to),nil
   }
   deals,e:=c.Deals(ctx,i.timestamp.Add(-time.Minute),time.Now().Add(time.Minute));if e!=nil{return false,e}
   var total float64
@@ -74,13 +86,19 @@ func(s *executionSession) manage(original string,i tradeIntent)(tradeOutcome,err
   spec,mode,ok:=readVolumeRules(ctx,c,i.symbol)
   if !ok||mode==0||!partialSizeAllowed(spec,proof.Volume,i.volume){closeFn();return refused,errors.New("broker volume rules unavailable or invalid partial size")}
  }
+ historyID:=i.ticket
+ if s.binding.livePilot&&(i.action=="CLOSE"||i.action=="PARTIAL"){
+  historyID,e=managementHistoryID(ctx,c,i,original,proof)
+  if e!=nil{closeFn();return refused,e}
+ }
+ if ctx.Err()!=nil||!fresh(i.timestamp,5*time.Minute){closeFn();return refused,errors.New("stopped or expired")}
  o,e:=brokerExecute(ctx,c,s.binding,i)
  closeFn()
  if o.state=="SUBMISSION_UNKNOWN"{s.stop();return o,e}
  if o.state!="ACKNOWLEDGED"{return o,e}
  // An acknowledged operation is not success. Verify with a new connection.
  after,done,e:=reader(ctx);if e!=nil{s.stop();return unknown(),nil}
- ok,e:=confirmManagement(ctx,after,s.binding,i,original,proof,o);done()
+ ok,e:=confirmManagement(ctx,after,s.binding,i,original,proof,o,historyID);done()
  if e!=nil||!ok||ctx.Err()!=nil{s.stop();return unknown(),nil}
  return tradeOutcome{state:"MANAGEMENT_CONFIRMED",ticket:i.ticket,retcode:o.retcode},nil
 }

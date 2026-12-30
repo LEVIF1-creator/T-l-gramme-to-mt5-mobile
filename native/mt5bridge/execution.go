@@ -51,6 +51,7 @@ type tradeIntent struct {
  ticket int64 // for management: must come from the account-bound journal
  volume,entry,sl,tp float64
  timestamp time.Time
+ originalTimestamp time.Time
 }
 type tradeOutcome struct {
  state string

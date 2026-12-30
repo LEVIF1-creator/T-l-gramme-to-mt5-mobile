@@ -21,14 +21,14 @@ final class PendingJournalPolicy {
  }
  static Evidence transition(Entry entry,long ticket,String observation){
   if(entry==null||ticket<=0||!Long.toString(ticket).equals(entry.brokerTicket())||observation==null)return null;
-  if(entry.state()==State.FILLED_UNRECONCILED)return "FILLED_POSITION_CONFIRMED".equals(observation)?Evidence.BROKER_OPEN:null;
+  if(entry.state()==State.FILLED_UNRECONCILED)return ("FILLED_POSITION_CONFIRMED".equals(observation)||"FILLED_DISTINCT_HISTORY_ID_CONFIRMED".equals(observation))?Evidence.BROKER_OPEN:null;
   if(!(entry.state()==State.ACKNOWLEDGED||entry.state()==State.PENDING))return null;
   return switch(observation){
    case "PENDING_PROTECTED" -> entry.state()==State.ACKNOWLEDGED?Evidence.BROKER_PENDING:null;
    case "CANCELLED_CONFIRMED" -> Evidence.BROKER_CANCEL;
    case "EXPIRED_CONFIRMED" -> Evidence.BROKER_EXPIRE;
    case "FILLED_HISTORY_CONFIRMED" -> Evidence.BROKER_FILLED_HISTORY;
-   case "FILLED_POSITION_CONFIRMED" -> Evidence.BROKER_OPEN;
+   case "FILLED_POSITION_CONFIRMED","FILLED_DISTINCT_HISTORY_ID_CONFIRMED" -> Evidence.BROKER_OPEN;
    default -> null;
   };
  }

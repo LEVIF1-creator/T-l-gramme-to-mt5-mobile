@@ -69,9 +69,10 @@ type wireIntent struct{
  SL float64 `json:"sl"`
  TP float64 `json:"tp"`
  Timestamp int64 `json:"timestamp"`
+ OriginalTimestamp int64 `json:"original_timestamp"`
 }
 func(w wireIntent) intent()tradeIntent{
- return tradeIntent{action:w.Action,side:w.Side,kind:w.Kind,symbol:w.Symbol,sourceID:w.SourceID,ticket:w.Ticket,volume:w.Volume,entry:w.Entry,sl:w.SL,tp:w.TP,timestamp:time.UnixMilli(w.Timestamp)}
+ return tradeIntent{action:w.Action,side:w.Side,kind:w.Kind,symbol:w.Symbol,sourceID:w.SourceID,ticket:w.Ticket,volume:w.Volume,entry:w.Entry,sl:w.SL,tp:w.TP,timestamp:time.UnixMilli(w.Timestamp),originalTimestamp:time.UnixMilli(w.OriginalTimestamp)}
 }
 type executionReceipt struct{
  State string `json:"state"`

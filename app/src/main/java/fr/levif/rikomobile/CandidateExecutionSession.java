@@ -157,7 +157,7 @@ final class CandidateExecutionSession {
  private ManagementDispatch.Receipt sendManagement(String token,ExecutionJournal.OpeningContext source,ManagementPlan.Plan plan,long stamp,String id)throws Exception{
 
      JSONObject p=new JSONObject();
-     p.put("action",plan.action());p.put("side",source.side());p.put("symbol",source.symbol());p.put("source_id",id);p.put("ticket",plan.ticket());p.put("timestamp",stamp);
+     p.put("action",plan.action());p.put("side",source.side());p.put("symbol",source.symbol());p.put("source_id",id);p.put("ticket",plan.ticket());p.put("timestamp",stamp);p.put("original_timestamp",source.received());
      if(plan.volume()!=null)p.put("volume",plan.volume());if(plan.sl()!=null)p.put("sl",plan.sl());if(plan.tp()!=null)p.put("tp",plan.tp());
      JSONObject response=new JSONObject((String)bridge().getMethod("manageExecution",String.class,String.class,String.class).invoke(null,token,source.id(),p.toString()));
      var r=switch(response.optString("state")){
@@ -251,9 +251,9 @@ final class CandidateExecutionSession {
      .invoke(null,token,source.id(),source.symbol(),source.side(),expected.kind(),ticket,expected.entry().doubleValue(),expected.volume().doubleValue(),expected.sl().doubleValue(),expected.tp().doubleValue(),source.received()));
    if(epoch!=generation)return false;
    observation=terminal.optString("state");
-   if("FILLED_POSITION_CONFIRMED".equals(observation)){
+   if("FILLED_POSITION_CONFIRMED".equals(observation)||"FILLED_DISTINCT_HISTORY_ID_CONFIRMED".equals(observation)){
     JSONObject position=terminal.optJSONObject("position");
-    if(terminal.optLong("position_id")!=ticket||position==null||position.optLong("ticket")!=ticket||!source.symbol().equals(position.optString("symbol"))||!source.side().equals(position.optString("side"))){safe=false;continue;}
+    if(terminal.optLong("position_id")<=0||("FILLED_POSITION_CONFIRMED".equals(observation)&&terminal.optLong("position_id")!=ticket)||("FILLED_DISTINCT_HISTORY_ID_CONFIRMED".equals(observation)&&terminal.optLong("position_id")==ticket)||position==null||position.optLong("ticket")!=ticket||!source.symbol().equals(position.optString("symbol"))||!source.side().equals(position.optString("side"))){safe=false;continue;}
    }
    var event=PendingJournalPolicy.transition(entry,terminal.optLong("ticket"),observation);
    if(event!=null){
