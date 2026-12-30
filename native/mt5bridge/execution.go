@@ -42,6 +42,8 @@ type demoBinding struct {
  livePilot bool
  maxTotalLots float64
  fillingIOC bool
+ dailyLossCap float64
+ dailyLossCurrency string
 }
 
 type tradeIntent struct {
@@ -91,6 +93,7 @@ func brokerExecute(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent
   if b.livePilot {
    if i.kind!="MARKET"{return refused,errors.New("pending orders not supported in this pilot")}
    if e:=checkLiveExposure(ctx,c,b,i);e!=nil{return refused,e}
+   if e:=dailyLossAdmission(ctx,c,b,a,time.Now());e!=nil{return refused,e}
   }
   if !openingSizeAllowed(ctx,c,i.symbol,i.side,i.volume){return refused,errors.New("fresh broker volume rules or instrument trade mode unavailable or incompatible")}
   q,err:=c.SubscribeQuote(ctx,i.symbol);if err!=nil||q.Symbol!=i.symbol||!fresh(q.Time,5*time.Second)||!positive(q.Bid)||!positive(q.Ask)||q.Ask<q.Bid||q.Ask-q.Bid>b.maxSpread{return refused,errors.New("quote invalid")}
