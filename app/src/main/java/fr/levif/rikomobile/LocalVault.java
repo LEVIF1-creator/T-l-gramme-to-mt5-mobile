@@ -22,6 +22,19 @@ import javax.crypto.spec.GCMParameterSpec;
 final class LocalVault {
  static final String TELEGRAM="telegram", REAL_MT5="mt5_real";
  private LocalVault(){}
+ /** Display categories only; exception messages may contain sensitive implementation details. */
+ static String diagnostic(Exception e){
+  for(Throwable t=e;t!=null;t=t.getCause()){
+   if(t instanceof android.security.keystore.UserNotAuthenticatedException)return "AUTH_REQUIRED — authentification du téléphone non reconnue";
+   if(t instanceof android.security.keystore.KeyPermanentlyInvalidatedException)return "KEY_INVALIDATED — clé invalidée par Android";
+   if(t instanceof javax.crypto.AEADBadTagException)return "INTEGRITY — données chiffrées illisibles";
+   if(t instanceof java.security.ProviderException)return "KEY_PROVIDER — fournisseur Android Keystore indisponible";
+   if(t instanceof java.security.GeneralSecurityException)return "CRYPTO — erreur cryptographique";
+  }
+  if(e instanceof org.json.JSONException)return "FORMAT — données manquantes ou invalides";
+  if(e instanceof IllegalArgumentException)return "INPUT — formulaire incomplet ou invalide";
+  return "STORAGE — accès au coffre non confirmé";
+ }
  static boolean request(Activity a,int code){
   KeyguardManager km=a.getSystemService(KeyguardManager.class);
   if(km==null||!km.isDeviceSecure())return false;

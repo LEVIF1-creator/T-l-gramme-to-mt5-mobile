@@ -56,7 +56,7 @@ public final class TdActivity extends Activity {
     if(id<=0||!secret.matches("[a-fA-F0-9]{32}"))throw new IllegalArgumentException();
     appId.setText(Integer.toString(id));hash.setText(secret);notice("Clés restaurées — appuyer sur Connecter");
    }
-  }catch(Exception e){notice("Coffre indisponible : aucune connexion lancée");}
+  }catch(Exception e){notice(LocalVault.diagnostic(e)+" — aucune activation lancée");}
  }
  void connect(){
   if(checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
