@@ -16,6 +16,7 @@ public final class Mt5Activity extends Activity {
  private int realProfileId;
  private EditText trading,total,points,dailyLoss,dailyCurrency,riskPercent,riskCurrency,riskConversion,riskCost;
  private RadioGroup executionMode,fillingMode;
+ private CheckBox rememberProfilePasswords,pending;
  private int marketId,instantId,iocId,fokId;
  final ExecutorService worker=Executors.newSingleThreadExecutor();
  boolean closed=false; int generation=0;
@@ -53,7 +54,8 @@ public final class Mt5Activity extends Activity {
   Button stop=new Button(this);stop.setText("STOP contrôle automatique MT5");root.addView(stop);stop.setOnClickListener(v->{ShadowSession.get(this).stop();status.setText("Contrôle automatique arrêté.");});
   realProfileId=real.getId();addRealActivation(realProfileId);
   Button clear=new Button(this);clear.setText("Effacer / changer de compte");root.addView(clear);clear.setOnClickListener(v->clear());
-  profile.setOnCheckedChangeListener((g,id)->clear());
+  profile.setOnCheckedChangeListener((g,id)->{clear();if(id==realProfileId)restoreLocalProfile();});
+  restoreLocalProfile();
   text("Les profils sont séparés. Le coffre facultatif ne conserve que le profil réel, chiffré sur cet appareil. Aucune activation automatique. Le changement de profil efface le formulaire mais pas le coffre.",13);
  }
  void addRealActivation(int realId){
@@ -78,9 +80,17 @@ public final class Mt5Activity extends Activity {
   RadioButton ioc=new RadioButton(this);ioc.setId(View.generateViewId());ioc.setText("Remplissage IOC");
   RadioButton fok=new RadioButton(this);fok.setId(View.generateViewId());fok.setText("Remplissage FOK");
   fill.addView(ioc);fill.addView(fok);root.addView(fill);fillingMode=fill;iocId=ioc.getId();fokId=fok.getId();
-  CheckBox pending=new CheckBox(this);pending.setText("Autoriser aussi LIMIT/STOP — ordres GTC");pending.setChecked(false);pending.setSaveEnabled(false);root.addView(pending);
+  pending=new CheckBox(this);pending.setText("Autoriser aussi LIMIT/STOP — ordres GTC");pending.setChecked(false);pending.setSaveEnabled(false);root.addView(pending);
   text("Option facultative à confirmer à chaque activation. Ces ordres utilisent RETURN/GTC : ils peuvent rester actifs chez le courtier et se déclencher après STOP, fermeture de RIKO ou perte de connexion. STOP interrompt les nouveaux envois ; il ne supprime pas les ordres déjà placés. Pour les annuler, utiliser MT5 ou une instruction CANCEL explicitement liée tant que la copie est active.",13);
-  text("Coffre réel facultatif : sauvegarder les paramètres et mots de passe avant leur effacement par la connexion. Le verrouillage du téléphone est requis. La restauration ne lance aucune transaction.",13);
+  text("PARAMÈTRES ENREGISTRÉS SUR LE TÉLÉPHONE",18);
+  text("Enregistrer une fois pour retrouver automatiquement les champs à chaque ouverture de cet écran. Aucune connexion ni transaction déclenchée par la restauration.",13);
+  rememberProfilePasswords=new CheckBox(this);rememberProfilePasswords.setText("Mémoriser aussi les mots de passe (chiffrés, téléphone déverrouillé)");rememberProfilePasswords.setSaveEnabled(false);rememberProfilePasswords.setEnabled(LocalProfileStore.canRemember(this));root.addView(rememberProfilePasswords);
+  text("Option Android 15+ avec verrouillage sécurisé. Aucun coffre à ouvrir ; une personne utilisant ton téléphone déverrouillé peut accéder à l’application. Décocher puis enregistrer supprime les mots de passe mémorisés.",13);
+  Button saveLocal=new Button(this);saveLocal.setText("ENREGISTRER MES PARAMÈTRES");root.addView(saveLocal);saveLocal.setOnClickListener(v->saveLocalProfile());
+  Button forgetLocal=new Button(this);forgetLocal.setText("Oublier les paramètres enregistrés");root.addView(forgetLocal);forgetLocal.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Effacer le profil mémorisé ?").setNegativeButton("Annuler",null).setPositiveButton("Effacer",(d,w)->{
+   try{LocalProfileStore.clear(this);clear();notice("Profil mémorisé effacé ; session arrêtée.");}catch(Exception e){notice("Effacement non confirmé.");}
+  }).show());
+  text("Ancien coffre facultatif : reste disponible sans modification.",13);
   Button saveVault=new Button(this);saveVault.setText("Enregistrer le profil réel dans le coffre");root.addView(saveVault);saveVault.setOnClickListener(v->vaultRequest(VAULT_SAVE));
   Button loadVault=new Button(this);loadVault.setText("Restaurer le profil réel");root.addView(loadVault);loadVault.setOnClickListener(v->vaultRequest(VAULT_LOAD));
   Button eraseVault=new Button(this);eraseVault.setText("Effacer le coffre réel");root.addView(eraseVault);eraseVault.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Effacer le profil réel enregistré ?").setNegativeButton("Annuler",null).setPositiveButton("Effacer",(d,w)->{try{LocalVault.clear(this,LocalVault.REAL_MT5);clear();status.setText("Coffre réel effacé ; session arrêtée");}catch(Exception e){status.setText("Effacement non confirmé");}}).show());
@@ -116,9 +126,10 @@ public final class Mt5Activity extends Activity {
  }
  TextView text(String s,int size){TextView v=new TextView(this);v.setTextSize(size);v.setText(s);root.addView(v);return v;}
  EditText edit(String hint,boolean secret){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);if(secret)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);root.addView(e);return e;}
- private JSONObject vaultForm()throws Exception{
+ private JSONObject vaultForm()throws Exception{return profileForm(true);}
+ private JSONObject profileForm(boolean requireTrading)throws Exception{
   String l=login.getText().toString().strip(),s=server.getText().toString().strip(),h=host.getText().toString().strip(),t=trading.getText().toString();
-  if(profile.getCheckedRadioButtonId()!=realProfileId||l.isEmpty()||s.isEmpty()||h.isEmpty()||t.isEmpty())throw new IllegalArgumentException();
+  if(profile.getCheckedRadioButtonId()!=realProfileId||l.isEmpty()||s.isEmpty()||h.isEmpty()||(requireTrading&&t.isEmpty()))throw new IllegalArgumentException("Compte, serveur, hôte et mot de passe si requis");
   var lot=SignalEngine.lot(Store.prefs(this).getString("lot",""));
   var cap=SignalEngine.lot(total.getText().toString());
   var sp=new java.math.BigDecimal(spread.getText().toString().replace(',','.'));
@@ -128,6 +139,22 @@ public final class Mt5Activity extends Activity {
   if(cap.compareTo(lot)<0||sp.signum()<=0||dv.signum()<=0||dev<1||dev>4294967295L||(m!=marketId&&m!=instantId)||(f!=iocId&&f!=fokId))throw new IllegalArgumentException();
   JSONObject data=new JSONObject().put("login",l).put("server",s).put("host",h).put("investor",password.getText().toString()).put("trading",t).put("total",cap.toPlainString()).put("spread",sp.toPlainString()).put("deviation",dv.toPlainString()).put("points",dev).put("execution",m==marketId?"MARKET":"INSTANT").put("filling",f==iocId?"IOC":"FOK");
   appendDailyPolicy(data);appendRiskPolicy(data);return data;
+ }
+ private void saveLocalProfile(){
+  try{
+   boolean remember=rememberProfilePasswords.isChecked();
+   LocalProfileStore.save(this,profileForm(remember),remember);
+   notice(remember?"Paramètres et mots de passe chiffrés enregistrés.":"Paramètres enregistrés sans mots de passe.");
+  }catch(Exception e){notice("Enregistrement non confirmé — vérifier les champs et le verrouillage. Ancien profil conservé.");}
+ }
+ private void restoreLocalProfile(){
+  if(profile.getCheckedRadioButtonId()!=realProfileId||!LocalProfileStore.exists(this))return;
+  try{
+   var loaded=LocalProfileStore.load(this);
+   applyProfile(loaded.form(),false);
+   rememberProfilePasswords.setChecked(loaded.remembered());
+   status.setText(loaded.warning().isEmpty()?"Paramètres restaurés — aucune activation":loaded.warning());
+  }catch(Exception e){notice("Profil mémorisé illisible — aucune activation.");}
  }
  private void appendDailyPolicy(JSONObject data)throws Exception{
   String raw=dailyLoss.getText().toString().strip().replace(',','.');
@@ -165,18 +192,22 @@ public final class Mt5Activity extends Activity {
     LocalVault.save(this,LocalVault.REAL_MT5,vaultForm());notice("Profil réel chiffré sur cet appareil");
    }else{
     JSONObject o=LocalVault.load(this,LocalVault.REAL_MT5);
+    applyProfile(o,true);
+    notice("Profil restauré — vérifier les paramètres avant toute activation");
+   }
+  }catch(Exception e){notice(LocalVault.diagnostic(e)+" — aucune activation lancée");}
+ }
+ private void applyProfile(JSONObject o,boolean requireTrading)throws Exception{
     String l=o.getString("login"),s=o.getString("server"),h=o.getString("host"),i=o.getString("investor"),t=o.getString("trading"),cap=o.getString("total"),sp=o.getString("spread"),dv=o.getString("deviation"),pts=o.getString("points"),m=o.getString("execution"),f=o.getString("filling");
-    if(l.isEmpty()||s.isEmpty()||h.isEmpty()||t.isEmpty()||(!m.equals("MARKET")&&!m.equals("INSTANT"))||(!f.equals("IOC")&&!f.equals("FOK")))throw new IllegalArgumentException();
+    if(l.isEmpty()||s.isEmpty()||h.isEmpty()||(requireTrading&&t.isEmpty())||(!m.equals("MARKET")&&!m.equals("INSTANT"))||(!f.equals("IOC")&&!f.equals("FOK")))throw new IllegalArgumentException();
     login.setText(l);server.setText(s);host.setText(h);password.setText(i);trading.setText(t);total.setText(cap);spread.setText(sp);deviation.setText(dv);points.setText(pts);
     String loss=o.optString("daily_loss_cap","0");dailyLoss.setText(new java.math.BigDecimal(loss).signum()>0?loss:"");dailyCurrency.setText(o.optString("daily_loss_currency",""));
     String risk=o.optString("risk_percent","0");boolean enabled=new java.math.BigDecimal(risk).signum()>0;
     riskPercent.setText(enabled?risk:"");riskCurrency.setText(enabled?o.optString("risk_currency",""):"");riskConversion.setText(enabled?o.optString("risk_conversion",""):"");riskCost.setText(enabled?o.optString("risk_cost_per_lot",""):"");
     executionMode.check(m.equals("MARKET")?marketId:instantId);fillingMode.check(f.equals("IOC")?iocId:fokId);
-    notice("Profil restauré — vérifier les paramètres avant toute activation");
-   }
-  }catch(Exception e){notice(LocalVault.diagnostic(e)+" — aucune activation lancée");}
+  if(pending!=null)pending.setChecked(false);
  }
- void clear(){CandidateExecutionSession.get(this).stop();ShadowSession.get(this).stop();generation++;login.setText("");password.setText("");server.setText("");host.setText("");if(trading!=null)trading.setText("");if(total!=null)total.setText("");if(points!=null)points.setText("");if(dailyLoss!=null)dailyLoss.setText("");if(dailyCurrency!=null)dailyCurrency.setText("");if(riskPercent!=null)riskPercent.setText("");if(riskCurrency!=null)riskCurrency.setText("");if(riskConversion!=null)riskConversion.setText("");if(riskCost!=null)riskCost.setText("");if(spread!=null)spread.setText("");if(deviation!=null)deviation.setText("");if(executionMode!=null)executionMode.clearCheck();if(fillingMode!=null)fillingMode.clearCheck();result.setText("");if(qualificationResult!=null)qualificationResult.setText("Aucun diagnostic lancé.");status.setText("Déconnecté");busy(false);}
+ void clear(){if(rememberProfilePasswords!=null)rememberProfilePasswords.setChecked(false);if(pending!=null)pending.setChecked(false);CandidateExecutionSession.get(this).stop();ShadowSession.get(this).stop();generation++;login.setText("");password.setText("");server.setText("");host.setText("");if(trading!=null)trading.setText("");if(total!=null)total.setText("");if(points!=null)points.setText("");if(dailyLoss!=null)dailyLoss.setText("");if(dailyCurrency!=null)dailyCurrency.setText("");if(riskPercent!=null)riskPercent.setText("");if(riskCurrency!=null)riskCurrency.setText("");if(riskConversion!=null)riskConversion.setText("");if(riskCost!=null)riskCost.setText("");if(spread!=null)spread.setText("");if(deviation!=null)deviation.setText("");if(executionMode!=null)executionMode.clearCheck();if(fillingMode!=null)fillingMode.clearCheck();result.setText("");if(qualificationResult!=null)qualificationResult.setText("Aucun diagnostic lancé.");status.setText("Déconnecté");busy(false);}
  void snapshot(String mode){String l=login.getText().toString().strip(),p=password.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty()){status.setText("Tous les champs sont requis");return;}
   final int attempt=++generation;password.setText("");result.setText("");busy(true);status.setText("Vérification du serveur et lecture...");
   worker.submit(()->{try{

@@ -111,6 +111,8 @@ public final class MainActivity extends Activity {
  void toast(String t){Toast.makeText(this,t,Toast.LENGTH_LONG).show();}
  boolean save(){try{String sy=symbols.getText().toString().strip().toUpperCase(Locale.ROOT);if(sy.isBlank())throw new IllegalArgumentException("Instruments obligatoires");for(String x:sy.split(",",-1))if(!x.strip().matches("[A-Z][A-Z0-9._-]{2,19}"))throw new IllegalArgumentException("Instrument invalide");var vol=SignalEngine.lot(lot.getText().toString());int cap=Integer.parseInt(limit.getText().toString().strip());if(cap<1||cap>100)throw new IllegalArgumentException("Limite : 1 à 100");var old=Store.prefs(this);if(!sy.equals(old.getString("symbols",""))||!SignalEngine.fmt(vol).equals(old.getString("lot",""))||cap!=old.getInt("limit",5))MonitorSession.get(this).disarm();if(!old.edit().putString("symbols",sy).putString("lot",SignalEngine.fmt(vol)).putInt("limit",cap).commit())throw new IllegalStateException("Enregistrement impossible");return true;}catch(Exception e){toast("Configuration invalide : "+e.getMessage());return false;}}
  void preview(){if(!save())return;
+  var zone=ZoneSignal.inspect(test.getText().toString(),Store.symbols(this));
+  if(zone!=null){new AlertDialog.Builder(this).setTitle("Diagnostic zone — aucun ordre").setMessage(zone.description()).setPositiveButton("OK",null).show();return;}
   var multi=MultiTargetSignal.inspect(test.getText().toString(),Store.symbols(this));
   if(multi!=null){
    String policy=Store.prefs(this).getString("multi_tp_policy",MultiTargetSignal.REFUSE);

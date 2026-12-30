@@ -35,6 +35,7 @@ final class MonitorSession {
    });}
    public void edited(long chat,long message,long originalDate,long revision,String raw){main.post(()->{
     if(!active()||!Store.sourceAllowed(app,Long.toString(chat))||revision<armedAt||!SignalEngine.fresh(System.currentTimeMillis(),revision,OrderDraft.TTL_MS))return;
+    if(ZoneSignal.inspect(raw,Store.symbols(app))!=null){Store.log(app,"ZONE MODIFIÉE — À VÉRIFIER",Long.toString(chat),"Aucun nouvel ordre ; aucune modification automatique de zone.","");return;}
     if(Store.isMultiTarget(app,Long.toString(chat),message)||MultiTargetSignal.inspect(raw,Store.symbols(app))!=null){
      Store.log(app,"ÉDITION MULTI-TP — À VÉRIFIER",Long.toString(chat),"Pas de modification automatique d’un signal multi-objectif ; utiliser une instruction SL/TP explicite liée.","");return;
     }
@@ -70,6 +71,11 @@ final class MonitorSession {
   if(!active()||stamp<armedAt||!SignalEngine.fresh(System.currentTimeMillis(),stamp,OrderDraft.TTL_MS))return;
   String src=Long.toString(chat);if(!Store.sourceAllowed(app,src))return;
   try{
+   var zone=ZoneSignal.inspect(raw,Store.symbols(app));
+   if(zone!=null){
+    Store.log(app,zone.valid()?"ZONE RECONNUE — À VÉRIFIER":"ZONE REFUSÉE",src,zone.description()+" ; aucun ordre transmis.","");
+    status="Signal de zone — aucun ordre";return;
+   }
    var multi=MultiTargetSignal.inspect(raw,Store.symbols(app));
    String multiDetail=null;
    ChannelFilter.Decision parsed;
