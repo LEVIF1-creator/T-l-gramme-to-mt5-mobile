@@ -50,3 +50,20 @@ func TestRikoPendingEvidence(t *testing.T){
  binary.LittleEndian.PutUint32(dup[4:],2)
  if _,e=rikoDecodePending(dup);e==nil{t.Fatal("duplicate ticket accepted")}
 }
+
+func TestRikoHistoryEvidence(t *testing.T){
+ b:=rikoPendingFixture()
+ // Zero deals followed by one complete historical order.
+ binary.LittleEndian.PutUint32(b[8+136:],100)
+ binary.LittleEndian.PutUint32(b[8+144:],200)
+ binary.LittleEndian.PutUint32(b[8+220:],2)
+ deals,orders,complete,e:=rikoDecodeHistoryEvidence(b)
+ if e!=nil||!complete||len(deals)!=0||len(orders)!=1||orders[0].State!=2||orders[0].Setup!=100||orders[0].Done!=200||orders[0].SL!=3490||orders[0].TP!=3510{t.Fatalf("%+v %v",orders,e)}
+ if _,e=rikoDecodeDealEvidence(b);e!=nil{t.Fatal("combined history rejected by deal reader")}
+ if _,_,complete,e=rikoDecodeHistoryEvidence(make([]byte,4));e!=nil||complete{t.Fatal("deals only falsely attests order history")}
+ if _,_,complete,e=rikoDecodeHistoryEvidence(make([]byte,8));e!=nil||!complete{t.Fatal("valid empty order section rejected")}
+ dup:=append(append([]byte(nil),b...),b[8:]...);binary.LittleEndian.PutUint32(dup[4:],2)
+ for _,bad:=range [][]byte{b[:7],b[:len(b)-1],append(append([]byte(nil),b...),0),dup}{
+  if _,_,_,e=rikoDecodeHistoryEvidence(bad);e==nil{t.Fatal("malformed history accepted")}
+ }
+}

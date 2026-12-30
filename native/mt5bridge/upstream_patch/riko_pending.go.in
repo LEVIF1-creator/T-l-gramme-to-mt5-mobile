@@ -81,19 +81,52 @@ func rikoDecodePositionEvidence(body []byte)([]Position,error){
 }
 func rikoFinitePositive(v float64)bool{return v>0&&!math.IsNaN(v)&&!math.IsInf(v,0)}
 func rikoFiniteNonnegative(v float64)bool{return v>=0&&!math.IsNaN(v)&&!math.IsInf(v,0)}
-func rikoDecodeDealEvidence(body []byte)([]Deal,error){
- if len(body)<4{return nil,fmt.Errorf("deal snapshot missing count")}
+// Historical orders use the same 356-byte record as the pending book.
+// Reference: MIT mt5direct parsers/history.py, blob b97c555fe0b090471f52f0aafeea5b7b90c8794e.
+type RikoHistoryOrderEvidence struct{
+ Ticket int64
+ Symbol string
+ Type,State uint32
+ Setup,Done int64
+ VolumeRaw,RemainingRaw uint64
+ Price,SL,TP float64
+ PositionID int64
+ Comment string
+}
+func rikoDecodeHistoryEvidence(body []byte)([]Deal,[]RikoHistoryOrderEvidence,bool,error){
+ bad:=func(reason string)([]Deal,[]RikoHistoryOrderEvidence,bool,error){return nil,nil,false,fmt.Errorf("history snapshot: %s",reason)}
+ if len(body)<4{return bad("missing deal count")}
  count:=uint64(binary.LittleEndian.Uint32(body[:4]))
  size:=uint64(wire.DealSchema.Size())
- if size==0||count>100000||count*size!=uint64(len(body)-4){return nil,fmt.Errorf("incomplete or unsupported deal snapshot")}
- deals:=parseDeals(body)
- if len(deals)!=int(count){return nil,fmt.Errorf("incomplete parsed deal snapshot")}
- seen:=map[int64]bool{}
+ if size==0||count>100000||count>uint64(len(body)-4)/size{return bad("incomplete deal records")}
+ end:=4+int(count*size)
+ deals:=parseDeals(body[:end])
+ if len(deals)!=int(count){return bad("incomplete parsed deals")}
+ seenDeals:=map[int64]bool{}
  for _,d:=range deals{
-  if d.Ticket<=0||seen[d.Ticket]{return nil,fmt.Errorf("invalid or duplicate deal ticket")}
-  seen[d.Ticket]=true
+  if d.Ticket<=0||seenDeals[d.Ticket]{return bad("invalid or duplicate deal ticket")}
+  seenDeals[d.Ticket]=true
  }
- return deals,nil
+ // A deals-only response is valid for deal readers, but cannot prove
+ // cancellation or any other terminal order state.
+ if end==len(body){return deals,nil,false,nil}
+ if len(body)-end<4{return bad("missing order count")}
+ n:=uint64(binary.LittleEndian.Uint32(body[end:end+4]));end+=4
+ if n>100000||n*356!=uint64(len(body)-end){return bad("incomplete or unsupported order records")}
+ orders:=make([]RikoHistoryOrderEvidence,0,int(n));seen:=map[int64]bool{}
+ for i:=uint64(0);i<n;i++{
+  r:=body[end:end+356];end+=356
+  u64:=func(off int)uint64{return binary.LittleEndian.Uint64(r[off:off+8])}
+  u32:=func(off int)uint32{return binary.LittleEndian.Uint32(r[off:off+4])}
+  f64:=func(off int)float64{return math.Float64frombits(u64(off))}
+  o:=RikoHistoryOrderEvidence{Ticket:int64(u64(0)),Symbol:wire.DecodeUTF16LE(r[72:136]),Type:u32(148),State:u32(220),Setup:int64(u32(136)),Done:int64(u32(144)),VolumeRaw:u64(204),RemainingRaw:u64(212),Price:f64(164),SL:f64(188),TP:f64(196),PositionID:int64(u64(232)),Comment:wire.DecodeUTF16LE(r[240:304])}
+  if o.Ticket<=0||seen[o.Ticket]||strings.TrimSpace(o.Symbol)==""||o.Type>8||o.State>9||o.VolumeRaw>math.MaxInt64||o.RemainingRaw>o.VolumeRaw||!rikoFiniteNonnegative(o.Price)||!rikoFiniteNonnegative(o.SL)||!rikoFiniteNonnegative(o.TP){return bad("invalid or duplicate historical order")}
+  seen[o.Ticket]=true;orders=append(orders,o)
+ }
+ return deals,orders,true,nil
+}
+func rikoDecodeDealEvidence(body []byte)([]Deal,error){
+ deals,_,_,err:=rikoDecodeHistoryEvidence(body);return deals,err
 }
 func(c *Client) RikoReadPositionEvidence(ctx context.Context)([]Position,error){
  resp,err:=c.sendAndWait(ctx,wire.CmdPositions,nil,wire.CmdPositions)
@@ -124,4 +157,18 @@ func rikoDecodeTradingEvidence(body []byte)([]Position,[]RikoPendingEvidence,err
  orders,err:=rikoDecodePending(body);if err!=nil{return nil,nil,err}
  positions,err:=rikoDecodePositionEvidence(body);if err!=nil{return nil,nil,err}
  return positions,orders,nil
+}
+
+func(c *Client) RikoReadHistoryOrderEvidence(ctx context.Context,from,to time.Time)([]Deal,[]RikoHistoryOrderEvidence,error){
+ if from.Unix()<=0||to.Before(from)||to.Unix()>math.MaxUint32{return nil,nil,fmt.Errorf("invalid history interval")}
+ payload:=make([]byte,8)
+ binary.LittleEndian.PutUint32(payload[:4],uint32(from.Unix()))
+ binary.LittleEndian.PutUint32(payload[4:],uint32(to.Unix()))
+ resp,err:=c.sendAndWait(ctx,wire.CmdDeals,payload,wire.CmdDeals)
+ if err!=nil{return nil,nil,fmt.Errorf("history evidence unavailable")}
+ if ctx.Err()!=nil{return nil,nil,ctx.Err()}
+ deals,orders,complete,err:=rikoDecodeHistoryEvidence(resp.Body)
+ if err!=nil{return nil,nil,err}
+ if !complete{return nil,nil,fmt.Errorf("historical order section unavailable")}
+ return deals,orders,nil
 }
