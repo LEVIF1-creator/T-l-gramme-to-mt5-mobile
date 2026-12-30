@@ -27,6 +27,16 @@ final class MonitorSession {
    public void status(String s){main.post(()->status=s);}
    public void auth(String s){main.post(()->{auth=s;if(!"authorizationStateReady".equals(s))disarm();});}
    public void chats(String s){main.post(()->chats=s);}
+   public void connection(String s){main.post(()->{
+    if(!armed)return;
+    String label="connectionStateReady".equals(s)?"Telegram reconnecté":"Telegram : connexion perturbée";
+    status=label;
+    Store.log(app,"ÉTAT CONNEXION","Telegram",label+" — contrôle de fraîcheur conservé","");
+   });}
+   public void edited(long chat,long message){main.post(()->{
+    if(!active()||!Store.sourceAllowed(app,Long.toString(chat)))return;
+    Store.log(app,"MESSAGE MODIFIÉ — À VÉRIFIER",Long.toString(chat),"Message "+message+" modifié. Aucun nouvel ordre automatique.","");
+   });}
    public void signal(long chat,long message,long date,long replyChat,long replyMessage,String raw){main.post(()->receive(chat,message,date,replyChat,replyMessage,raw));}
   });
  }
