@@ -19,6 +19,13 @@ func rikoPendingFixture()[]byte{
  return b
 }
 func TestRikoPendingEvidence(t *testing.T){
+ t.Run("strict history and position lengths",func(t *testing.T){
+  if d,e:=rikoDecodeDealEvidence(make([]byte,4));e!=nil||len(d)!=0{t.Fatal("valid empty history refused")}
+  truncated:=make([]byte,4);binary.LittleEndian.PutUint32(truncated,1)
+  for _,bad:=range [][]byte{nil,truncated,make([]byte,5)}{if _,e:=rikoDecodeDealEvidence(bad);e==nil{t.Fatal("truncated or malformed history accepted")}}
+  if p,e:=rikoDecodePositionEvidence(rikoPendingFixture());e!=nil||len(p)!=0{t.Fatal("valid position book refused")}
+  if _,e:=rikoDecodePositionEvidence(rikoPendingFixture()[:7]);e==nil{t.Fatal("truncated position book accepted")}
+ });
  b:=rikoPendingFixture()
  p,e:=rikoDecodePending(b)
  if e!=nil||len(p)!=1||p[0].Ticket!=77||p[0].Symbol!="XAUUSD.s"||p[0].VolumeRaw!=5_000_000_000||p[0].RemainingRaw!=4_000_000_000||p[0].Comment!="RIKO-example"{t.Fatalf("%+v %v",p,e)}

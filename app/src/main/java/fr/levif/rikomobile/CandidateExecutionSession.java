@@ -46,6 +46,26 @@ final class CandidateExecutionSession {
     java.math.BigDecimal maxDeviation=new java.math.BigDecimal(new JSONObject(policy).getString("max_deviation"));
     if(maxDeviation.signum()<=0)throw new IllegalArgumentException("Invalid deviation");
     String token=(String)bridge().getMethod("startExecution",String.class,String.class,String.class,String.class,String.class,String.class).invoke(null,login,password,server,host,group,policy);
+    // Do not admit new orders until old known positions have been reviewed.
+    // Unknown submissions still block startup above; no automatic retry.
+    boolean safe=true;
+    var oldPositions=j.openContexts(key);
+    if(oldPositions.size()>5)safe=false;
+    else for(var source:oldPositions){
+     if(epoch!=generation)return;
+     var entry=j.entry(source.id(),key);
+     try{
+      var evidence=reconcile(token,source,entry);
+      if(epoch!=generation)return;
+      if(evidence==null){
+       if(confirmedClosed(token,source,entry)&&epoch==generation){
+        j.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_CLOSED,entry.brokerTicket());
+        Store.log(app,"REPRISE — CLÔTURE CONFIRMÉE","MT5","Ticket "+entry.brokerTicket(),"");
+       }else safe=false;
+      }else if(evidence.sl().signum()<=0||evidence.tp().signum()<=0)safe=false;
+     }catch(Exception|LinkageError ex){safe=false;}
+    }
+    final boolean resumeSafe=safe;
     main.post(()->{
      if(epoch!=generation)return;
      if(!MonitorSession.get(app).active()){stop();return;}
@@ -55,8 +75,10 @@ final class CandidateExecutionSession {
       public ExecutionLifecycle.Entry advance(String id,String a,ExecutionLifecycle.Evidence e,String ticket){try(ExecutionJournal db=new ExecutionJournal(app)){return db.advance(id,a,e,ticket);}}
      };
      var d=new ExecutionDispatcher(journal,(reserved,draft)->send(token,reserved,draft,BrokerSymbols.resolve(server,draft.signal().symbol())));
-     account=key;sessionToken=token;boundServer=server;boundMaxDeviation=maxDeviation;d.arm();armedAt=System.currentTimeMillis();dispatcher=d;starting=false;state="COPIE RÉELLE ARMÉE — TRANSPORT EXPÉRIMENTAL";
-     Store.log(app,"RÉEL ARMÉ","MT5","Session authentifiée ; aucun ordre de test. Attente des nouveaux signaux.","");
+     account=key;sessionToken=token;boundServer=server;boundMaxDeviation=maxDeviation;if(resumeSafe)d.arm();armedAt=System.currentTimeMillis();dispatcher=d;starting=false;
+     state=resumeSafe?"COPIE RÉELLE ARMÉE — TRANSPORT EXPÉRIMENTAL":"OUVERTURES BLOQUÉES — REPRISE NON CONFIRMÉE";
+     if(resumeSafe)Store.log(app,"RÉEL ARMÉ","MT5","Session authentifiée ; aucun ordre de test. Attente des nouveaux signaux.","");
+     else alert("REPRISE NON CONFIRMÉE","Vérifier les anciennes positions dans MT5. Nouvelles ouvertures bloquées ; seuls les tickets déjà identifiés peuvent être gérés.");
     });
    }catch(Exception|LinkageError e){main.post(()->{if(epoch==generation){stop();Store.log(app,"EXÉCUTION REFUSÉE","MT5","Activation impossible ; aucun ordre.","");}});}
   });return true;

@@ -10,6 +10,7 @@ import (
  "fmt"
  "math"
  "strings"
+ "time"
  "github.com/voorz/mtapi/internal/wire"
 )
 
@@ -57,4 +58,50 @@ func(c *Client) RikoReadPendingEvidence(ctx context.Context)([]RikoPendingEviden
  if err!=nil{return nil,fmt.Errorf("pending snapshot: read unavailable")}
  if ctx.Err()!=nil{return nil,ctx.Err()}
  return rikoDecodePending(resp.Body)
+}
+
+// Strict snapshots for reconciliation, in contrast to the generic parsers
+// which can silently return a prefix of a truncated response.
+func rikoDecodePositionEvidence(body []byte)([]Position,error){
+ if _,err:=rikoDecodePending(body);err!=nil{return nil,err}
+ positions:=parsePositions(body)
+ if len(positions)!=int(binary.LittleEndian.Uint32(body[:4])){return nil,fmt.Errorf("incomplete position snapshot")}
+ seen:=map[int64]bool{}
+ for _,p:=range positions{
+  if p.Ticket<=0||seen[p.Ticket]||strings.TrimSpace(p.Symbol)==""||(p.Type!=TypeBuy&&p.Type!=TypeSell)||!rikoFinitePositive(p.Price)||!rikoFinitePositive(p.Volume)||!rikoFiniteNonnegative(p.SL)||!rikoFiniteNonnegative(p.TP){return nil,fmt.Errorf("invalid position record")}
+  seen[p.Ticket]=true
+ }
+ return positions,nil
+}
+func rikoFinitePositive(v float64)bool{return v>0&&!math.IsNaN(v)&&!math.IsInf(v,0)}
+func rikoFiniteNonnegative(v float64)bool{return v>=0&&!math.IsNaN(v)&&!math.IsInf(v,0)}
+func rikoDecodeDealEvidence(body []byte)([]Deal,error){
+ if len(body)<4{return nil,fmt.Errorf("deal snapshot missing count")}
+ count:=uint64(binary.LittleEndian.Uint32(body[:4]))
+ size:=uint64(wire.DealSchema.Size())
+ if size==0||count>100000||count*size!=uint64(len(body)-4){return nil,fmt.Errorf("incomplete or unsupported deal snapshot")}
+ deals:=parseDeals(body)
+ if len(deals)!=int(count){return nil,fmt.Errorf("incomplete parsed deal snapshot")}
+ seen:=map[int64]bool{}
+ for _,d:=range deals{
+  if d.Ticket<=0||seen[d.Ticket]{return nil,fmt.Errorf("invalid or duplicate deal ticket")}
+  seen[d.Ticket]=true
+ }
+ return deals,nil
+}
+func(c *Client) RikoReadPositionEvidence(ctx context.Context)([]Position,error){
+ resp,err:=c.sendAndWait(ctx,wire.CmdPositions,nil,wire.CmdPositions)
+ if err!=nil{return nil,fmt.Errorf("position evidence unavailable")}
+ if ctx.Err()!=nil{return nil,ctx.Err()}
+ return rikoDecodePositionEvidence(resp.Body)
+}
+func(c *Client) RikoReadDealEvidence(ctx context.Context,from,to time.Time)([]Deal,error){
+ if from.Unix()<=0||to.Before(from)||to.Unix()>math.MaxUint32{return nil,fmt.Errorf("invalid history interval")}
+ payload:=make([]byte,8)
+ binary.LittleEndian.PutUint32(payload[:4],uint32(from.Unix()))
+ binary.LittleEndian.PutUint32(payload[4:],uint32(to.Unix()))
+ resp,err:=c.sendAndWait(ctx,wire.CmdDeals,payload,wire.CmdDeals)
+ if err!=nil{return nil,fmt.Errorf("deal evidence unavailable")}
+ if ctx.Err()!=nil{return nil,ctx.Err()}
+ return rikoDecodeDealEvidence(resp.Body)
 }

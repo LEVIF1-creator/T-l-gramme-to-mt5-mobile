@@ -37,6 +37,10 @@ func closedPositionEvidence(positions []mtapi.Position,deals []mtapi.Deal,source
  return opened>0&&opened==closed
 }
 
+type strictClosureReader interface{
+ RikoReadPositionEvidence(context.Context)([]mtapi.Position,error)
+ RikoReadDealEvidence(context.Context,time.Time,time.Time)([]mtapi.Deal,error)
+}
 func(s *executionSession) reconcileClosed(sourceID,symbol,side string,ticket,receivedAt int64)(bool,error){
  since:=time.UnixMilli(receivedAt).Add(-time.Minute)
  now:=time.Now()
@@ -50,8 +54,9 @@ func(s *executionSession) reconcileClosed(sourceID,symbol,side string,ticket,rec
  defer func(){s.mu.Lock();s.busy=false;s.mu.Unlock()}()
  c,done,e:=reader(ctx);if e!=nil{return false,e};defer done()
  a,e:=c.Account(ctx);if e!=nil||!accountMatches(a,s.binding){return false,errors.New("account mismatch")}
- positions,e:=c.Positions(ctx);if e!=nil{return false,e}
- deals,e:=c.Deals(ctx,since,now);if e!=nil||ctx.Err()!=nil{return false,errors.New("closure history unavailable")}
+ strict,ok:=c.(strictClosureReader);if !ok{return false,errors.New("strict history or position evidence unavailable")}
+ positions,e:=strict.RikoReadPositionEvidence(ctx);if e!=nil{return false,e}
+ deals,e:=strict.RikoReadDealEvidence(ctx,since,now);if e!=nil||ctx.Err()!=nil{return false,errors.New("closure history unavailable")}
  return closedPositionEvidence(positions,deals,sourceID,symbol,side,ticket,since,now),nil
 }
 
