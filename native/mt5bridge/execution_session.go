@@ -120,10 +120,17 @@ func StartExecution(login,password,server,endpoint,group,policy string)(string,e
   DailyLossCap float64 `json:"daily_loss_cap"`
   DailyLossCurrency string `json:"daily_loss_currency"`
   PendingGTCConsent string `json:"pending_gtc_consent"`
+  RiskPercent float64 `json:"risk_percent"`
+  RiskCurrency string `json:"risk_currency"`
+  RiskConversion float64 `json:"risk_conversion"`
+  RiskCostPerLot float64 `json:"risk_cost_per_lot"`
  }
  if len(policy)>2048||json.Unmarshal([]byte(policy),&p)!=nil||p.Consent!="RIKO_V330_REAL_OPT_IN"||!positive(p.MaxLots)||!positive(p.MaxTotalLots)||p.MaxTotalLots<p.MaxLots||!positive(p.MaxSpread)||!positive(p.MaxDeviation)||p.DeviationPoints==0|| (p.Filling!="IOC"&&p.Filling!="FOK"){return "",errors.New("explicit account and limits required")}
  if p.PendingGTCConsent!=""&&p.PendingGTCConsent!="RIKO_PENDING_GTC_OPT_IN"{return "",errors.New("invalid pending authorization")}
  if p.DailyLossCap<0||(p.DailyLossCap!=0&&!positive(p.DailyLossCap)){return "",errors.New("invalid daily loss threshold")}
+ risk:=demoBinding{riskPercent:p.RiskPercent,riskCurrency:p.RiskCurrency,riskConversion:p.RiskConversion,riskCostPerLot:p.RiskCostPerLot}
+ if !validFixedRiskPolicy(risk){return "",errors.New("invalid fixed risk policy")}
+ if p.RiskPercent>0&&p.PendingGTCConsent!=""{return "",errors.New("pending GTC unavailable with estimated risk guard")}
  cfg,err:=config(login,password,server,endpoint,"REAL_READ_ONLY")
  if err!=nil{return "",err}
  switch p.Execution{case "MARKET":cfg.Execution=mtapi.ExecutionMarket;case "INSTANT":cfg.Execution=mtapi.ExecutionInstant;default:return "",errors.New("explicit execution mode required")}
@@ -140,7 +147,8 @@ func StartExecution(login,password,server,endpoint,group,policy string)(string,e
  a,err:=c.Account(ctx)
  if err!=nil||!verifyAccount(a,cfg)||a.Group==""||(group!=""&&group!=a.Group){c.Close();return "",errors.New("account or group mismatch")}
  if p.DailyLossCap>0&&(len(p.DailyLossCurrency)!=3||a.Currency!=p.DailyLossCurrency){c.Close();return "",errors.New("daily loss currency mismatch")}
- b:=demoBinding{login:int64(cfg.Login),server:a.Server,group:a.Group,maxLots:p.MaxLots,maxSpread:p.MaxSpread,maxDeviation:p.MaxDeviation,deviationPoints:p.DeviationPoints,verified:true,livePilot:true,maxTotalLots:p.MaxTotalLots,fillingIOC:p.Filling=="IOC",dailyLossCap:p.DailyLossCap,dailyLossCurrency:p.DailyLossCurrency,allowPendingGTC:p.PendingGTCConsent=="RIKO_PENDING_GTC_OPT_IN"}
+ if p.RiskPercent>0&&a.Currency!=p.RiskCurrency{c.Close();return "",errors.New("risk account currency mismatch")}
+ b:=demoBinding{login:int64(cfg.Login),server:a.Server,group:a.Group,maxLots:p.MaxLots,maxSpread:p.MaxSpread,maxDeviation:p.MaxDeviation,deviationPoints:p.DeviationPoints,verified:true,livePilot:true,maxTotalLots:p.MaxTotalLots,fillingIOC:p.Filling=="IOC",dailyLossCap:p.DailyLossCap,dailyLossCurrency:p.DailyLossCurrency,allowPendingGTC:p.PendingGTCConsent=="RIKO_PENDING_GTC_OPT_IN",riskPercent:p.RiskPercent,riskCurrency:p.RiskCurrency,riskConversion:p.RiskConversion,riskCostPerLot:p.RiskCostPerLot}
  if err!=nil||!verifyAccount(a,cfg)||!accountMatches(a,b){c.Close();return "",errors.New("account or group mismatch")}
  session:=newExecutionSession(c,b)
  session.freshRead=func(ctx context.Context)(positionReader,func(),error){

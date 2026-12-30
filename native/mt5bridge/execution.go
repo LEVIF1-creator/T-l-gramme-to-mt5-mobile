@@ -45,6 +45,8 @@ type demoBinding struct {
  dailyLossCap float64
  dailyLossCurrency string
  allowPendingGTC bool
+ riskPercent,riskConversion,riskCostPerLot float64
+ riskCurrency string
 }
 
 type tradeIntent struct {
@@ -107,8 +109,11 @@ func brokerExecute(ctx context.Context,c tradeClient,b demoBinding,i tradeIntent
   if i.kind=="MARKET"{
    if math.Abs(price-i.entry)>b.maxDeviation||!validLevels(i.side,price,i.sl,i.tp)||!validLevels(i.side,map[bool]float64{true:q.Bid,false:q.Ask}[buy],i.sl,i.tp){return refused,errors.New("price or protection outside limits")}
   }else if (i.kind=="LIMIT"&&((buy&&i.entry>=q.Ask)||(!buy&&i.entry<=q.Bid)))||(i.kind=="STOP"&&((buy&&i.entry<=q.Ask)||(!buy&&i.entry>=q.Bid))){return refused,errors.New("pending order on wrong side")}
+  if b.livePilot{
+   if e:=fixedRiskAdmission(ctx,c,b,i,q);e!=nil{return refused,e}
+  }
   if ctx.Err()!=nil{return refused,ctx.Err()}
-  if !fresh(i.timestamp,5*time.Minute){return refused,errors.New("instruction expired before submission")}
+  if !fresh(i.timestamp,5*time.Minute)||!fresh(q.Time,5*time.Second){return refused,errors.New("instruction or quote expired before submission")}
   opts.SL=i.sl;opts.TP=i.tp
   var r mtapi.TradeResult
   switch i.kind+"/"+i.side {

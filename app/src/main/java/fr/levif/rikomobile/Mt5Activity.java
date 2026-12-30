@@ -14,7 +14,7 @@ public final class Mt5Activity extends Activity {
  private static final int VAULT_SAVE=741,VAULT_LOAD=742;
  private android.os.CancellationSignal vaultAuth;
  private int realProfileId;
- private EditText trading,total,points,dailyLoss,dailyCurrency;
+ private EditText trading,total,points,dailyLoss,dailyCurrency,riskPercent,riskCurrency,riskConversion,riskCost;
  private RadioGroup executionMode,fillingMode;
  private int marketId,instantId,iocId,fokId;
  final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -65,6 +65,11 @@ public final class Mt5Activity extends Activity {
   dailyLoss=edit("Seuil journalier de pertes réalisées (facultatif)",false);
   dailyCurrency=edit("Devise du compte (ex. EUR, USD)",false);
   text("Frein facultatif : bloque les nouvelles ouvertures si les deals négatifs du jour UTC atteignent ce seuil. Les gains ne compensent pas ces pertes. Les positions existantes ne sont pas fermées automatiquement ; ce seuil ne garantit pas la perte maximale.",13);
+  riskPercent=edit("Risque estimé maximal par ordre (% du capital, vide = désactivé)",false);
+  riskCurrency=edit("Devise du compte pour le risque",false);
+  riskConversion=edit("Unités de devise du compte par USD (1 si USD)",false);
+  riskCost=edit("Provision de frais en devise du compte par lot (0 explicite si aucun)",false);
+  text("Frein facultatif XAUUSD.s MARKET uniquement : estimation de perte au SL, marge de déviation et frais déclarés, rapportés au capital courant. Taux de conversion fourni par toi, non actualisé par RIKO. Aucun ajustement du lot. Les gaps et frais réels peuvent dépasser l’estimation. Pas de plafond global des positions.",13);
   RadioGroup mode=new RadioGroup(this);
   RadioButton market=new RadioButton(this);market.setId(View.generateViewId());market.setText("Exécution MARKET");
   RadioButton instant=new RadioButton(this);instant.setId(View.generateViewId());instant.setText("Exécution INSTANT");
@@ -95,10 +100,11 @@ public final class Mt5Activity extends Activity {
     JSONObject policy=new JSONObject();policy.put("consent","RIKO_V330_REAL_OPT_IN");policy.put("max_lots",lot);policy.put("max_total_lots",cap);policy.put("max_spread",sp);policy.put("max_deviation",dv);policy.put("deviation_points",dev);
     policy.put("execution",mode.getCheckedRadioButtonId()==market.getId()?"MARKET":"INSTANT");
     policy.put("filling",fill.getCheckedRadioButtonId()==ioc.getId()?"IOC":"FOK");
-    appendDailyPolicy(policy);
+    appendDailyPolicy(policy);appendRiskPolicy(policy);
+    if(pending.isChecked()&&policy.optDouble("risk_percent",0)>0)throw new IllegalArgumentException("Risque proportionnel : ordres GTC incompatibles");
     if(pending.isChecked())policy.put("pending_gtc_consent","RIKO_PENDING_GTC_OPT_IN");
     new AlertDialog.Builder(this).setTitle("Autoriser les transactions réelles ?")
-     .setMessage("Compte "+l+" / "+s+"\nVolume par ordre : "+lot+" ; plafond total : "+cap+" lots. Seuil de pertes du jour UTC : "+(policy.optDouble("daily_loss_cap",0)>0?policy.optString("daily_loss_cap")+" "+policy.optString("daily_loss_currency"):"non activé")+". Ordres différés : "+(pending.isChecked()?"AUTORISÉS (RETURN/GTC, persistent après STOP)":"NON AUTORISÉS")+". Les futurs signaux peuvent engager ton argent. Le connecteur est expérimental et peut refuser ou échouer. STOP empêche de nouveaux envois mais ne ferme ni position existante ni ordre différé déjà placé.")
+     .setMessage("Compte "+l+" / "+s+"\nVolume par ordre : "+lot+" ; plafond total : "+cap+" lots. Seuil de pertes du jour UTC : "+(policy.optDouble("daily_loss_cap",0)>0?policy.optString("daily_loss_cap")+" "+policy.optString("daily_loss_currency"):"non activé")+" ; risque estimé par ordre : "+(policy.optDouble("risk_percent",0)>0?policy.optString("risk_percent")+" % du capital":"non activé")+". Ordres différés : "+(pending.isChecked()?"AUTORISÉS (RETURN/GTC, persistent après STOP)":"NON AUTORISÉS")+". Les futurs signaux peuvent engager ton argent. Le connecteur est expérimental et peut refuser ou échouer. STOP empêche de nouveaux envois mais ne ferme ni position existante ni ordre différé déjà placé.")
      .setNegativeButton("Annuler",null).setPositiveButton("Activer le réel",(d,w)->{
       ShadowSession.get(this).stop();
       if(CandidateExecutionSession.get(this).start(l,p,s,h,"",policy.toString())){trading.setText("");password.setText("");status.setText("Connexion réelle en cours. Voir état et journal sur l’accueil.");}
@@ -121,7 +127,7 @@ public final class Mt5Activity extends Activity {
   int m=executionMode.getCheckedRadioButtonId(),f=fillingMode.getCheckedRadioButtonId();
   if(cap.compareTo(lot)<0||sp.signum()<=0||dv.signum()<=0||dev<1||dev>4294967295L||(m!=marketId&&m!=instantId)||(f!=iocId&&f!=fokId))throw new IllegalArgumentException();
   JSONObject data=new JSONObject().put("login",l).put("server",s).put("host",h).put("investor",password.getText().toString()).put("trading",t).put("total",cap.toPlainString()).put("spread",sp.toPlainString()).put("deviation",dv.toPlainString()).put("points",dev).put("execution",m==marketId?"MARKET":"INSTANT").put("filling",f==iocId?"IOC":"FOK");
-  appendDailyPolicy(data);return data;
+  appendDailyPolicy(data);appendRiskPolicy(data);return data;
  }
  private void appendDailyPolicy(JSONObject data)throws Exception{
   String raw=dailyLoss.getText().toString().strip().replace(',','.');
@@ -130,6 +136,16 @@ public final class Mt5Activity extends Activity {
   String currency=dailyCurrency.getText().toString().strip().toUpperCase(java.util.Locale.ROOT);
   if(cap.signum()<=0||!Double.isFinite(cap.doubleValue())||cap.doubleValue()<=0||!currency.matches("[A-Z]{3}"))throw new IllegalArgumentException("Seuil positif et devise du compte requis");
   data.put("daily_loss_cap",cap);data.put("daily_loss_currency",currency);
+ }
+ private void appendRiskPolicy(JSONObject data)throws Exception{
+  String raw=riskPercent.getText().toString().strip().replace(',','.');
+  if(raw.isEmpty()){data.put("risk_percent",0).put("risk_currency","").put("risk_conversion",0).put("risk_cost_per_lot",0);return;}
+  var percent=new java.math.BigDecimal(raw);
+  var conversion=new java.math.BigDecimal(riskConversion.getText().toString().strip().replace(',','.'));
+  var cost=new java.math.BigDecimal(riskCost.getText().toString().strip().replace(',','.'));
+  String currency=riskCurrency.getText().toString().strip().toUpperCase(java.util.Locale.ROOT);
+  if(percent.signum()<=0||percent.compareTo(java.math.BigDecimal.valueOf(100))>0||percent.doubleValue()<=0||!Double.isFinite(conversion.doubleValue())||conversion.doubleValue()<=0||!Double.isFinite(cost.doubleValue())||cost.signum()<0||!currency.matches("[A-Z]{3}")||(currency.equals("USD")&&conversion.compareTo(java.math.BigDecimal.ONE)!=0))throw new IllegalArgumentException("Risque : pourcentage, devise, conversion et frais explicites requis");
+  data.put("risk_percent",percent).put("risk_currency",currency).put("risk_conversion",conversion).put("risk_cost_per_lot",cost);
  }
  private void notice(String value){Toast.makeText(this,value,Toast.LENGTH_LONG).show();}
  private void vaultRequest(int code){
@@ -153,12 +169,14 @@ public final class Mt5Activity extends Activity {
     if(l.isEmpty()||s.isEmpty()||h.isEmpty()||t.isEmpty()||(!m.equals("MARKET")&&!m.equals("INSTANT"))||(!f.equals("IOC")&&!f.equals("FOK")))throw new IllegalArgumentException();
     login.setText(l);server.setText(s);host.setText(h);password.setText(i);trading.setText(t);total.setText(cap);spread.setText(sp);deviation.setText(dv);points.setText(pts);
     String loss=o.optString("daily_loss_cap","0");dailyLoss.setText(new java.math.BigDecimal(loss).signum()>0?loss:"");dailyCurrency.setText(o.optString("daily_loss_currency",""));
+    String risk=o.optString("risk_percent","0");boolean enabled=new java.math.BigDecimal(risk).signum()>0;
+    riskPercent.setText(enabled?risk:"");riskCurrency.setText(enabled?o.optString("risk_currency",""):"");riskConversion.setText(enabled?o.optString("risk_conversion",""):"");riskCost.setText(enabled?o.optString("risk_cost_per_lot",""):"");
     executionMode.check(m.equals("MARKET")?marketId:instantId);fillingMode.check(f.equals("IOC")?iocId:fokId);
     notice("Profil restauré — vérifier les paramètres avant toute activation");
    }
   }catch(Exception e){notice(LocalVault.diagnostic(e)+" — aucune activation lancée");}
  }
- void clear(){CandidateExecutionSession.get(this).stop();ShadowSession.get(this).stop();generation++;login.setText("");password.setText("");server.setText("");host.setText("");if(trading!=null)trading.setText("");if(total!=null)total.setText("");if(points!=null)points.setText("");if(dailyLoss!=null)dailyLoss.setText("");if(dailyCurrency!=null)dailyCurrency.setText("");if(spread!=null)spread.setText("");if(deviation!=null)deviation.setText("");if(executionMode!=null)executionMode.clearCheck();if(fillingMode!=null)fillingMode.clearCheck();result.setText("");if(qualificationResult!=null)qualificationResult.setText("Aucun diagnostic lancé.");status.setText("Déconnecté");busy(false);}
+ void clear(){CandidateExecutionSession.get(this).stop();ShadowSession.get(this).stop();generation++;login.setText("");password.setText("");server.setText("");host.setText("");if(trading!=null)trading.setText("");if(total!=null)total.setText("");if(points!=null)points.setText("");if(dailyLoss!=null)dailyLoss.setText("");if(dailyCurrency!=null)dailyCurrency.setText("");if(riskPercent!=null)riskPercent.setText("");if(riskCurrency!=null)riskCurrency.setText("");if(riskConversion!=null)riskConversion.setText("");if(riskCost!=null)riskCost.setText("");if(spread!=null)spread.setText("");if(deviation!=null)deviation.setText("");if(executionMode!=null)executionMode.clearCheck();if(fillingMode!=null)fillingMode.clearCheck();result.setText("");if(qualificationResult!=null)qualificationResult.setText("Aucun diagnostic lancé.");status.setText("Déconnecté");busy(false);}
  void snapshot(String mode){String l=login.getText().toString().strip(),p=password.getText().toString(),s=server.getText().toString().strip(),h=host.getText().toString().strip();if(l.isEmpty()||p.isEmpty()||s.isEmpty()||h.isEmpty()){status.setText("Tous les champs sont requis");return;}
   final int attempt=++generation;password.setText("");result.setText("");busy(true);status.setText("Vérification du serveur et lecture...");
   worker.submit(()->{try{
