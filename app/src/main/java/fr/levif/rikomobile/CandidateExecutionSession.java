@@ -95,7 +95,7 @@ final class CandidateExecutionSession {
        var source=db.opening(key,chat,message);
        var entry=db.entry(source.id(),key);
        var evidence=reconcile(token,source,entry);
-       if(evidence==null){stop();alert("RÉCONCILIATION REQUISE","Ordre accepté mais position non confirmée ; vérifier MT5.");return;}
+       if(evidence==null){d.stop();if(epoch==generation&&dispatcher==d)state="OUVERTURES BLOQUÉES — RÉCONCILIATION REQUISE";alert("RÉCONCILIATION REQUISE","Ordre accepté mais position non confirmée ; aucun renvoi. Vérifier MT5.");return;}
        if(evidence.volume().compareTo(draft.volume())!=0||evidence.sl().compareTo(draft.signal().sl())!=0||evidence.tp().compareTo(draft.signal().tp())!=0){
         db.advance(entry.id(),key,ExecutionLifecycle.Evidence.BROKER_OPEN,entry.brokerTicket());
         d.stop();
@@ -113,7 +113,7 @@ final class CandidateExecutionSession {
       }
       main.post(()->Store.log(app,"POSITION CONFIRMÉE","MT5","Position identifiée par ticket, symbole, sens et référence RIKO.",""));
      }
-     if(result==Result.SUBMISSION_UNKNOWN){stop();alert("OUVERTURE INCERTAINE","Résultat courtier inconnu ; aucun renvoi automatique. Vérifier MT5.");}
+     if(result==Result.SUBMISSION_UNKNOWN){d.stop();if(epoch==generation&&dispatcher==d)state="OUVERTURES BLOQUÉES — OUVERTURE INCERTAINE";alert("OUVERTURE INCERTAINE","Résultat courtier inconnu ; aucun renvoi automatique. Vérifier MT5. Seules les positions déjà confirmées restent éligibles à la gestion.");}
      main.post(()->Store.log(app,"EXÉCUTION "+result,"MT5","Journal de transmission ; ACK ne prouve pas l’ouverture",""));
     }catch(Exception|LinkageError e){stop();Store.log(app,"ARRÊT MT5","MT5","Erreur de transmission ou journal ; vérifier le terminal.","");}
    });
@@ -136,6 +136,9 @@ final class CandidateExecutionSession {
     var source=db.opening(key,chat,decision.target());
     if(source==null){main.post(()->Store.log(app,"GESTION REFUSÉE","MT5","Signal original non retrouvé",""));return;}
     var entry=db.entry(source.id(),key);
+    var current=dispatcher;
+    if(current==null||epoch!=generation)return;
+    if(!current.acceptsOpenings()&&entry.state()!=ExecutionLifecycle.State.OPEN){Store.log(app,"GESTION REFUSÉE","MT5","Ouverture non confirmée avant incident ; vérifier MT5 manuellement.","");return;}
     var proof=reconcile(token,source,entry);
     var fraction=PartialPolicy.fraction(Store.prefs(app).getString("partial_percent",""));
     var plan=ManagementPlan.plan(decision,proof,fraction,proof==null?null:proof.minimum(),proof==null?null:proof.step());

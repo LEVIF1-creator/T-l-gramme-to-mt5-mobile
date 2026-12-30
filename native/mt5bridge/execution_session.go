@@ -22,6 +22,7 @@ type executionSession struct {
  freshManage freshManagementClient
  seen map[string]bool
  busy,stopped bool
+ openingsBlocked bool
 }
 func newExecutionSession(c tradeClient,b demoBinding)*executionSession{
  ctx,cancel:=context.WithCancel(context.Background())
@@ -34,7 +35,7 @@ func(s *executionSession) stop(){
 func(s *executionSession) submit(i tradeIntent)(tradeOutcome,error){
  refused:=tradeOutcome{state:"NOT_SENT"}
  s.mu.Lock()
- if s.stopped||s.busy||s.seen[i.sourceID]||len(s.seen)>=20000{
+ if s.stopped||s.openingsBlocked||s.busy||s.seen[i.sourceID]||len(s.seen)>=20000{
   s.mu.Unlock();return refused,errors.New("stopped, busy, duplicate or journal capacity reached")
  }
  s.seen[i.sourceID]=true;s.busy=true
@@ -48,7 +49,11 @@ func(s *executionSession) submit(i tradeIntent)(tradeOutcome,error){
   c,closeFn,e:=s.freshManage(ctx);if e!=nil{return refused,errors.New("fresh broker connection unavailable")};defer closeFn();client=c
  }
  o,err:=brokerExecute(ctx,client,s.binding,i)
- if o.state=="SUBMISSION_UNKNOWN"{s.stop()}
+ if o.state=="SUBMISSION_UNKNOWN"{
+  // An uncertain opening permanently closes admission for this session.
+  // Retain the authenticated read path; management still requires fresh exact ownership evidence.
+  s.mu.Lock();s.openingsBlocked=true;s.mu.Unlock()
+ }
  return o,err
 }
 
