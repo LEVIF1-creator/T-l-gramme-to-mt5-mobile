@@ -12,6 +12,7 @@ public final class TdActivity extends Activity {
  MonitorSession session; LinearLayout root; TextView status,chatList; EditText appId,hash,phone,code,password,channels;
  private static final int VAULT_SAVE=731,VAULT_LOAD=732;
  private android.os.CancellationSignal vaultAuth;
+ private CheckBox rememberKeys;
  final Handler main=new Handler(Looper.getMainLooper());
  final Runnable ticker=new Runnable(){public void run(){refresh();main.postDelayed(this,800);}};
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -21,7 +22,11 @@ public final class TdActivity extends Activity {
   status=text("Déconnecté",16);
   if(!TdGateway.packaged()){status.setText("Bibliothèque native absente");return;}
   appId=edit("API ID",false);hash=edit("API hash",true);
-  text("Coffre local facultatif : sauvegarder les clés API une fois. Restauration après confirmation du verrouillage du téléphone. Aucun code SMS ni mot de passe Telegram enregistré.",13);
+  rememberKeys=new CheckBox(this);rememberKeys.setText("Mémoriser les clés API sur ce téléphone pour la reprise automatique");rememberKeys.setSaveEnabled(false);root.addView(rememberKeys);
+  text("Clés chiffrées localement, sans confirmation du coffre. Aucun SMS ni mot de passe Telegram enregistré.",13);
+  if(TelegramLocalKeys.exists(this))try{var k=TelegramLocalKeys.load(this);appId.setText(Integer.toString(k.id()));hash.setText(k.hash());rememberKeys.setChecked(true);}catch(Exception e){notice("Clés mémorisées indisponibles ; ressaisir ou oublier.");}
+  button("Oublier les clés API mémorisées",()->new AlertDialog.Builder(this).setTitle("Oublier les clés de reprise ?").setNegativeButton("Annuler",null).setPositiveButton("Oublier",(d,w)->{session.disarm();try{TelegramLocalKeys.clear(this);appId.setText("");hash.setText("");rememberKeys.setChecked(false);notice("Clés effacées ; surveillance arrêtée.");}catch(Exception e){notice("Effacement non confirmé.");}}).show());
+  text("Ancien coffre facultatif : reste disponible.",13);
   button("Enregistrer mes clés API dans le coffre",()->vaultRequest(VAULT_SAVE));
   button("Restaurer mes clés API",()->vaultRequest(VAULT_LOAD));
   button("Effacer les clés API enregistrées",()->new AlertDialog.Builder(this).setTitle("Effacer le coffre Telegram ?").setNegativeButton("Annuler",null).setPositiveButton("Effacer",(d,w)->{try{LocalVault.clear(this,LocalVault.TELEGRAM);appId.setText("");hash.setText("");notice("Clés API effacées du coffre");}catch(Exception e){notice("Effacement non confirmé");}}).show());
@@ -67,11 +72,12 @@ public final class TdActivity extends Activity {
   try{
    int id=Integer.parseInt(appId.getText().toString().strip());String secret=hash.getText().toString().strip();
    if(id<=0||!secret.matches("[a-fA-F0-9]{32}"))throw new IllegalArgumentException();
+   if(rememberKeys.isChecked())TelegramLocalKeys.save(this,new TelegramLocalKeys.Keys(id,secret));else if(TelegramLocalKeys.exists(this))TelegramLocalKeys.clear(this);
    startForegroundService(new Intent(this,MonitorService.class));session.start(id,secret);hash.setText("");
   }catch(Exception e){session.status="API ID / API hash invalide ou démarrage refusé";}
   refresh();
  }
- void refresh(){if(status!=null)status.setText(session.status+"\nService Android : "+(MonitorService.running?"actif":"arrêté")+"\nSurveillance : "+(session.active()?"active":"arrêtée")+"\nMT5 : "+CandidateExecutionSession.get(this).state());if(chatList!=null)chatList.setText(session.chats.isBlank()?"Liste disponible après connexion.":session.chats);}
+ void refresh(){if(status!=null)status.setText(session.status+"\nService Android : "+(MonitorService.running?"actif":"arrêté")+"\nSurveillance : "+session.display()+"\nMT5 : "+CandidateExecutionSession.get(this).state());if(chatList!=null)chatList.setText(session.chats.isBlank()?"Liste disponible après connexion.":session.chats);}
  @Override protected void onResume(){super.onResume();main.removeCallbacks(ticker);main.post(ticker);}
  @Override protected void onDestroy(){if(vaultAuth!=null)vaultAuth.cancel();super.onDestroy();}
  @Override protected void onPause(){main.removeCallbacks(ticker);super.onPause();}

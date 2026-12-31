@@ -41,7 +41,7 @@ final class TdGateway {
  synchronized void start(int id,String hash){
   if(running){events.status("Session déjà ouverte");return;}
   if(id<=0||hash==null||!hash.matches("[a-fA-F0-9]{32}")){events.status("API ID / API hash invalides");return;}
-  chats.clear();apiId=id;apiHash=hash;ready=false;closing=false;running=true;
+  chats.clear();lastVerification=0;apiId=id;apiHash=hash;ready=false;closing=false;running=true;
   worker=new Thread(this::loop,"riko-tdlib");worker.start();
  }
  private JSONObject obj(String type,Object... fields){try{JSONObject o=new JSONObject();o.put("@type",type);for(int i=0;i<fields.length;i+=2)o.put((String)fields[i],fields[i+1]);return o;}catch(JSONException e){throw new IllegalArgumentException(e);}}
@@ -93,6 +93,11 @@ final class TdGateway {
   if(t.equals("chats")&&"chats".equals(o.optString("@extra"))){JSONArray ids=o.optJSONArray("chat_ids");if(ids!=null)for(int i=0;i<ids.length();i++)request(obj("getChat","chat_id",ids.optLong(i),"@extra","listChat"));}
   if(t.equals("chat")&&"listChat".equals(o.optString("@extra"))){long id=o.optLong("id");if(id==0)return;JSONObject type=o.optJSONObject("type");if(type==null||!Set.of("chatTypeSupergroup","chatTypeBasicGroup").contains(type.optString("@type")))return;chats.put(id,o.optString("title"));StringBuilder b=new StringBuilder();for(var e:chats.entrySet())b.append(e.getKey()).append(" | ").append(e.getValue()).append("\n");events.chats(b.toString());}
   if(t.equals("updateNewMessage")&&ready&&!closing){JSONObject m=o.optJSONObject("message");if(m==null||m.optBoolean("is_outgoing")||m.optJSONObject("scheduling_state")!=null||m.optJSONObject("forward_info")!=null)return;long chat=m.optLong("chat_id"),msg=m.optLong("id"),date=m.optLong("date")*1000L;if(!allowed.contains(chat))return;JSONObject c=m.optJSONObject("content");if(c==null||!"messageText".equals(c.optString("@type")))return;JSONObject txt=c.optJSONObject("text");JSONObject reply=m.optJSONObject("reply_to");long replyChat=0,replyMessage=0;if(reply!=null&&"messageReplyToMessage".equals(reply.optString("@type"))){replyChat=reply.optLong("chat_id");if(replyChat==0)replyChat=chat;replyMessage=reply.optLong("message_id");}if(txt!=null&&chat!=0&&msg>0&&date>0)events.signal(chat,msg,date,replyChat,replyMessage,txt.optString("text",""));}
+ }
+ private long lastVerification=0;
+ void verifyChats(Set<Long> ids){
+  long now=android.os.SystemClock.elapsedRealtime();if(!ready||now-lastVerification<10_000&&lastVerification!=0)return;lastVerification=now;
+  for(long id:ids)if(!chats.containsKey(id))request(obj("getChat","chat_id",id,"@extra","listChat"));
  }
  void listChats(){if(ready)request(obj("loadChats","chat_list",obj("chatListMain"),"limit",50,"@extra","loadChats"));}
  void phone(String value){if(state.equals("authorizationStateWaitPhoneNumber")&&value.matches("\\+[0-9]{7,15}"))request(obj("setAuthenticationPhoneNumber","phone_number",value));else events.status("Numéro international attendu, ou état incorrect");}

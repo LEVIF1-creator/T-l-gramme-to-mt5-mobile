@@ -9,6 +9,8 @@ public final class MonitorService extends Service {
  static volatile boolean running=false;
  static volatile String analyticsKey="";
  private final java.util.concurrent.ScheduledExecutorService health=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+ private final Handler main=new Handler(Looper.getMainLooper());
+ private final Runnable watchdog=new Runnable(){public void run(){if(!running)return;try{MonitorSession.get(MonitorService.this).recoverTick();}catch(RuntimeException e){android.util.Log.w("RIKO","Continuity check failed");}main.postDelayed(this,20_000);}};
  @Override public void onCreate(){super.onCreate();health.scheduleWithFixedDelay(this::checkAnalytics,30,120,java.util.concurrent.TimeUnit.SECONDS);}
  private void checkAnalytics(){
   if(!running)return;
@@ -23,10 +25,11 @@ public final class MonitorService extends Service {
   if(!running)return;
   try{NotificationManager manager=getSystemService(NotificationManager.class);manager.createNotificationChannel(new NotificationChannel("riko_health","RIKO — état analytique",NotificationManager.IMPORTANCE_LOW));manager.notify(702,new Notification.Builder(this,"riko_health").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("RIKO — contrôle local").setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message)).build());}catch(RuntimeException ignored){}
  }
- static final String STOP="fr.levif.rikomobile.STOP_MONITOR", CHANNEL="riko_monitor";
+ static final String STOP="fr.levif.rikomobile.STOP_MONITOR", RECOVER="fr.levif.rikomobile.RECOVER_MONITOR", CHANNEL="riko_monitor";
  @Override public IBinder onBind(Intent intent){return null;}
  @Override public int onStartCommand(Intent intent,int flags,int startId){
   if(intent!=null&&STOP.equals(intent.getAction())){running=false;MonitorSession.get(this).close();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return START_NOT_STICKY;}
+  if((intent==null||RECOVER.equals(intent.getAction()))&&!MonitorSession.wanted(this)){stopSelf();return START_NOT_STICKY;}
   try{
    NotificationManager manager=getSystemService(NotificationManager.class);
    manager.createNotificationChannel(new NotificationChannel(CHANNEL,"RIKO — surveillance Telegram",NotificationManager.IMPORTANCE_LOW));
@@ -40,9 +43,10 @@ public final class MonitorService extends Service {
     .addAction(new Notification.Action.Builder(null,"STOP RIKO",stopAction).build()).build();
    if(Build.VERSION.SDK_INT>=34)startForeground(701,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);else startForeground(701,n);
    if(!manager.areNotificationsEnabled())throw new IllegalStateException("Notification STOP indisponible");
-   running=true;
-  }catch(RuntimeException e){running=false;MonitorSession.get(this).close();stopSelf();}
-  return START_NOT_STICKY;
+   running=true;main.removeCallbacks(watchdog);main.postDelayed(watchdog,2_000);
+   if(intent==null||RECOVER.equals(intent.getAction()))Store.log(this,"SERVICE RELANCÉ","Android","Surveillance en reprise ; ordres réels non réarmés automatiquement.","");
+  }catch(RuntimeException e){running=false;MonitorSession.get(this).serviceInterrupted();try{Store.log(this,"SERVICE INTERROMPU","Android","Démarrage ou notification refusée ; vérifier les autorisations.","");}catch(RuntimeException ignored){}stopSelf();return START_NOT_STICKY;}
+  return START_STICKY;
  }
- @Override public void onDestroy(){running=false;analyticsKey="";health.shutdownNow();getSystemService(NotificationManager.class).cancel(702);MonitorSession.get(this).close();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+ @Override public void onDestroy(){running=false;main.removeCallbacks(watchdog);analyticsKey="";health.shutdownNow();getSystemService(NotificationManager.class).cancel(702);MonitorSession.get(this).serviceInterrupted();try{Store.log(this,"SERVICE ARRÊTÉ","Android",MonitorSession.wanted(this)?"Interruption ; reprise demandée":"Arrêt explicite ; pas de reprise","");}catch(RuntimeException ignored){}stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
 }

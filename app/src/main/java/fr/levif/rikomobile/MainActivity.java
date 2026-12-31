@@ -12,7 +12,7 @@ public final class MainActivity extends Activity {
  private android.os.CancellationSignal vaultDiagnostic;
  @Override public void onCreate(Bundle b){super.onCreate(b);
   ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(20),dp(20),dp(20),dp(32));scroll.addView(root);setContentView(scroll);
-  text("RIKO / MOBILE BRIDGE",24);text("3.53"+" • TELEGRAM / MT5",14);status=text("",16);
+  text("RIKO / MOBILE BRIDGE",24);text("3.54"+" • TELEGRAM / MT5",14);status=text("",16);
   text("Telegram → MT5 • Copie réelle sur activation explicite • Transport expérimental",15);
   text("Connecteurs intégrés : "+(TdGateway.packaged()?"Telegram présent":"Telegram absent")+" / "+(mt5Packaged()?"MT5 présent":"MT5 absent"),14);
   symbols=edit("Symboles Telegram, séparés par des virgules",Store.prefs(this).getString("symbols",""),false);
@@ -76,6 +76,7 @@ public final class MainActivity extends Activity {
   button("Ouvrir MT5 (aucun ordre envoyé)",()->{Intent i=getPackageManager().getLaunchIntentForPackage("net.metaquotes.metatrader5");if(i==null)toast("MT5 introuvable");else startActivity(i);});
   text("Les imports manuels ne déclenchent jamais un ordre réel. MARKET par défaut ; LIMIT/STOP avec autorisation distincte. STOP ne supprime pas les ordres déjà transmis. Les messages ambigus sont refusés.",13);
   handleShare(getIntent());refresh();
+  if(MonitorSession.wanted(this)&&!MonitorService.running)try{startForegroundService(new Intent(this,MonitorService.class).setAction(MonitorService.RECOVER));}catch(RuntimeException e){toast("Reprise Android refusée ; ouvrir la connexion Telegram.");}
  }
  private static final int MEMORY_EXPORT=503;
  void chooseMemoryExport(){
@@ -122,5 +123,5 @@ public final class MainActivity extends Activity {
    new AlertDialog.Builder(this).setTitle("Diagnostic multi-TP — aucun ordre").setMessage(detail).setPositiveButton("OK",null).show();return;
   }
   var r=SignalEngine.parse(test.getText().toString(),Store.symbols(this));if(!r.ok()){new AlertDialog.Builder(this).setTitle("Signal refusé").setMessage(r.reason()).setPositiveButton("OK",null).show();return;}var v=SignalEngine.lot(lot.getText().toString());new AlertDialog.Builder(this).setTitle("Ticket de simulation").setMessage(r.signal().ticket(v)+"\n\nOrigine et date non vérifiées. Aucun ordre réel.").setNegativeButton("Annuler",null).setPositiveButton("Enregistrer la simulation",(d,w)->{toast(Store.acceptManual(this,r.signal(),v)?"Simulation enregistrée":"Refus : doublon ou limite atteinte");refresh();}).show();}
- void refresh(){status.setText("Telegram : "+(MonitorSession.get(this).active()?"SURVEILLANCE ACTIVE":"ARRÊTÉ")+"\nMT5 : "+CandidateExecutionSession.get(this).state()+"\nSignaux traités aujourd’hui : "+Store.daily(this,java.time.LocalDate.now().toEpochDay()));JSONArray rows=Store.entries(this);StringBuilder b=new StringBuilder();for(int i=0;i<rows.length();i++){JSONObject x=rows.optJSONObject(i);if(x==null)continue;b.append(java.text.DateFormat.getDateTimeInstance().format(new Date(x.optLong("time")))).append(" | ").append(x.optString("state")).append("\n").append(x.optString("source")).append(" — ").append(x.optString("detail")).append("\n");String t=x.optString("ticket");if(!t.isEmpty())b.append(t).append("\n");b.append("────────────────\n");}journal.setText(b.length()==0?"Aucun événement enregistré.":b.toString());}
+ void refresh(){status.setText("Telegram : "+MonitorSession.get(this).display()+"\nMT5 : "+CandidateExecutionSession.get(this).state()+"\nSignaux traités aujourd’hui : "+Store.daily(this,java.time.LocalDate.now().toEpochDay()));JSONArray rows=Store.entries(this);StringBuilder b=new StringBuilder();for(int i=0;i<rows.length();i++){JSONObject x=rows.optJSONObject(i);if(x==null)continue;b.append(java.text.DateFormat.getDateTimeInstance().format(new Date(x.optLong("time")))).append(" | ").append(x.optString("state")).append("\n").append(x.optString("source")).append(" — ").append(x.optString("detail")).append("\n");String t=x.optString("ticket");if(!t.isEmpty())b.append(t).append("\n");b.append("────────────────\n");}journal.setText(b.length()==0?"Aucun événement enregistré.":b.toString());}
 }

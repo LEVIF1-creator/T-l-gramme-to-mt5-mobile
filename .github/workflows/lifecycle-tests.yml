@@ -1,7 +1,7 @@
 name: Order lifecycle regression tests
 on:
   push:
-    branches: [v0.18-stop-and-reconciliation, v3.52-professional-qualification, v3.53-local-profile-and-zone]
+    branches: [v0.18-stop-and-reconciliation, v3.52-professional-qualification, v3.53-local-profile-and-zone, v3.54-continuity]
   workflow_dispatch:
 permissions:
   contents: read

@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'fr.levif.rikomobile'
  compileSdk 35
- defaultConfig { applicationId 'fr.levif.rikomobile'; minSdk 33; targetSdk 35; versionCode 354; versionName '3.53' }
+ defaultConfig { applicationId 'fr.levif.rikomobile'; minSdk 33; targetSdk 35; versionCode 355; versionName '3.54' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
