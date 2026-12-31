@@ -1,4 +1,4 @@
-name: RIKO V3.54 integrated signed qualification and diagnostics
+name: RIKO V3.54 integrated signed qualification final checks
 on:
   push:
     branches: [v3.54-continuity]

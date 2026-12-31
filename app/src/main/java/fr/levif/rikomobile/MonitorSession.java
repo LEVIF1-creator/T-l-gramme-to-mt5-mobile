@@ -34,7 +34,7 @@ final class MonitorSession {
     boolean next="connectionStateReady".equals(s);
     if(next==online)return;
     online=next;
-    if(next){if(armed){armedAt=System.currentTimeMillis();context.clear();status="Telegram reconnecté — nouveaux messages uniquement";}else recoverTick();}
+    if(next){if(armed){armedAt=System.currentTimeMillis();MonitorSession.this.context.clear();status="Telegram reconnecté — nouveaux messages uniquement";}else recoverTick();}
     else if(armed)status="Telegram hors ligne — surveillance en attente de réseau";
     if(wanted(app))Store.log(app,"ÉTAT CONNEXION","Telegram",next?"Connexion rétablie ; anciens messages non rejoués":"Connexion perturbée ; attente automatique","");
    });}
