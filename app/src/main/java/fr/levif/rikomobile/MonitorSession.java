@@ -28,7 +28,7 @@ final class MonitorSession {
   app=context;try(ExecutionJournal j=new ExecutionJournal(app)){j.recoverInterrupted();}catch(RuntimeException e){status="Journal d’exécution indisponible";}Store.prefs(app).edit().putBoolean("active",false).commit();
   gateway=new TdGateway(app,new TdGateway.Events(){
    public void status(String s){main.post(()->status=s);}
-   public void auth(String s){main.post(()->{auth=s;if(!"authorizationStateReady".equals(s)){if(armed)suspend("Autorisation Telegram interrompue");online=false;}else{failures=0;retryAt=0;recoverTick();}}); }
+   public void auth(String s){main.post(()->{auth=s;if(!"authorizationStateReady".equals(s)){if(armed)suspend("Autorisation Telegram interrompue");online=false;}else{online=gateway.connected();failures=0;retryAt=0;recoverTick();}}); }
    public void chats(String s){main.post(()->{chats=s;if(recovering)restoreSources();});}
    public void connection(String s){main.post(()->{
     boolean next="connectionStateReady".equals(s);
@@ -55,7 +55,7 @@ final class MonitorSession {
  void start(int id,String hash){if(gateway.running()){status="Session déjà ouverte ou en fermeture";return;}suspend("Connexion demandée");online=false;chats="";status="Connexion…";gateway.start(id,hash);}
  void recoverTick(){
   if(!MonitorService.running||!wanted(app)||armed)return;
-  if(gateway.ready()){restoreSources();return;}
+  if(gateway.ready()){online=gateway.connected();restoreSources();return;}
   if(gateway.running())return; // Interactive authorization waits for the user, never spam codes.
   long now=android.os.SystemClock.elapsedRealtime();if(now<retryAt)return;
   retryAt=now+ContinuityPolicy.retryDelay(failures++);
@@ -81,7 +81,8 @@ final class MonitorSession {
  void arm(String channelText){
   disarm();
   try{
-   if(!MonitorService.running||!gateway.ready())throw new IllegalStateException("Service ou Telegram non connecté");
+   if(!MonitorService.running||!gateway.ready()||!gateway.connected())throw new IllegalStateException("Service ou Telegram non connecté");
+   online=true;
    if(Store.symbols(app).isEmpty())throw new IllegalArgumentException("Instruments non configurés");
    SignalEngine.lot(Store.prefs(app).getString("lot",""));
    Set<Long> known=gateway.knownChats();
@@ -93,7 +94,7 @@ final class MonitorSession {
    context.clear();armedAt=System.currentTimeMillis();gateway.allow(ids);armed=true;status="Surveillance active • simulation";
   }catch(Exception e){disarm();status="Activation refusée : configuration ou connexion incomplète";}
  }
- boolean active(){return armed&&online&&MonitorService.running&&gateway.ready()&&Store.active(app);}
+ boolean active(){return armed&&online&&MonitorService.running&&gateway.ready()&&gateway.connected()&&Store.active(app);}
  String display(){return active()?"SURVEILLANCE ACTIVE":wanted(app)?status:"ARRÊTÉ (surveillance non demandée)";}
  void suspend(String reason){context.clear();armed=false;recovering=false;armedAt=0;gateway.allow(Set.of());ShadowSession.get(app).stop();CandidateExecutionSession.get(app).stop();Store.prefs(app).edit().putBoolean("active",false).commit();status=reason;}
  void disarm(){Store.prefs(app).edit().putBoolean("monitor_wanted_v354",false).commit();suspend("Arrêt explicite ou configuration modifiée");}

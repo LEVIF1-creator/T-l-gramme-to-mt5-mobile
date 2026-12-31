@@ -24,7 +24,8 @@ final class TdGateway {
  private final Events events;
  private volatile int client;
  private volatile String state="";
- private volatile boolean running, closing, ready;
+ private volatile boolean running, closing, ready, connected;
+ boolean connected(){return connected;}
  private Thread worker;
  private Method send,receive;
  private final Map<Long,String> chats=new java.util.concurrent.ConcurrentSkipListMap<>();
@@ -41,7 +42,7 @@ final class TdGateway {
  synchronized void start(int id,String hash){
   if(running){events.status("Session déjà ouverte");return;}
   if(id<=0||hash==null||!hash.matches("[a-fA-F0-9]{32}")){events.status("API ID / API hash invalides");return;}
-  chats.clear();lastVerification=0;apiId=id;apiHash=hash;ready=false;closing=false;running=true;
+  chats.clear();lastVerification=0;connected=false;apiId=id;apiHash=hash;ready=false;closing=false;running=true;
   worker=new Thread(this::loop,"riko-tdlib");worker.start();
  }
  private JSONObject obj(String type,Object... fields){try{JSONObject o=new JSONObject();o.put("@type",type);for(int i=0;i<fields.length;i+=2)o.put((String)fields[i],fields[i+1]);return o;}catch(JSONException e){throw new IllegalArgumentException(e);}}
@@ -55,11 +56,11 @@ final class TdGateway {
    request(obj("getOption","name","version")); if(closing)request(obj("close"));
    while(running){String line=(String)receive.invoke(null,1.0);if(line==null)continue;JSONObject o=new JSONObject(line);if(o.optInt("@client_id")!=client)continue;dispatch(o);}
   }catch(Exception|LinkageError e){events.status("TDLib indisponible ou session interrompue (aucune donnée d’accès journalisée)");}
-  finally{ready=false;running=false;closing=false;client=0;apiHash=null;state="";events.auth("");}
+  finally{ready=false;connected=false;running=false;closing=false;client=0;apiHash=null;state="";events.auth("");}
  }
  private void dispatch(JSONObject o) throws Exception {
   String t=o.optString("@type");
-  if(t.equals("updateConnectionState")){JSONObject state=o.optJSONObject("state");if(state!=null)events.connection(state.optString("@type"));return;}
+  if(t.equals("updateConnectionState")){JSONObject state=o.optJSONObject("state");if(state!=null){String value=state.optString("@type");connected="connectionStateReady".equals(value);events.connection(value);}return;}
   if((t.equals("updateMessageContent")||t.equals("updateMessageEdited"))&&ready&&!closing){
    long chat=o.optLong("chat_id"),msg=o.optLong("message_id");
    if(allowed.contains(chat)&&msg>0)request(obj("getMessage","chat_id",chat,"message_id",msg,"@extra","edit:"+chat+":"+msg));
